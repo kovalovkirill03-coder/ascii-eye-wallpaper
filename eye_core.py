@@ -1,0 +1,337 @@
+"""Platform-independent core of the ASCII eye wallpaper.
+
+The eye is computed on a grid of glyph cells (numpy): each frame gives
+`idx` (glyph index per cell, glyphs sorted by ink coverage) and `packed`
+(0xRRGGBB colour per cell). Front-ends turn that into pixels with a glyph
+atlas of shape (n, CH, CW) and draw it however their platform likes.
+"""
+import math
+import time
+
+import numpy as np
+
+CW, CH = 8, 14          # glyph cell, px
+SHIMMER_HZ = 10         # ink flicker rate (steady, also when the eye is still)
+CHARS = " .`'-:,;~_^=+!*/\\|()<>il1tfjrxnuvczXYUJCLQ0OZmwqpdbkhao#MW&8%B@$"
+
+R = 1.35                # eyeball radius (units: half screen height = 1)
+IRIS = 0.40             # iris angular radius, rad
+PUPIL = 0.15            # pupil angular radius, rad (scaled by dilation)
+NB = 160                # iris fiber count
+LIGHT = np.array([-0.35, -0.45, 0.82]) / np.linalg.norm([-0.35, -0.45, 0.82])
+
+
+# ---------------------------------------------------------------- helpers
+def smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def value_noise(h, w, cell, rng):
+    g = rng.random((h // cell + 2, w // cell + 2)).astype(np.float32)
+    ys, xs = np.arange(h) / cell, np.arange(w) / cell
+    y0, x0 = ys.astype(int), xs.astype(int)
+    fy, fx = ys - y0, xs - x0
+    fy, fx = (fy * fy * (3 - 2 * fy))[:, None], fx * fx * (3 - 2 * fx)
+    a, b = g[y0][:, x0], g[y0][:, x0 + 1]
+    c, d = g[y0 + 1][:, x0], g[y0 + 1][:, x0 + 1]
+    top, bot = a + (b - a) * fx, c + (d - c) * fx
+    return top + (bot - top) * fy
+
+
+def fbm(h, w, rng, cells=(16, 8, 4, 2)):
+    tot, amp, s = 0.0, 1.0, 0.0
+    for c in cells:
+        tot = tot + amp * value_noise(h, w, c, rng)
+        s += amp
+        amp *= 0.5
+    return tot / s
+
+
+# ---------------------------------------------------------------- the eye
+class Eye:
+    def __init__(self, cols, rows, seed, nchar):
+        self.nchar = nchar
+        rng = np.random.default_rng(seed)
+        self.rng = rng
+        self.cols, self.rows = cols, rows
+        s = rows * CH / 2                       # px per unit
+        xs = ((np.arange(cols) + 0.5) * CW - cols * CW / 2) / s
+        ys = ((np.arange(rows) + 0.5) * CH - rows * CH / 2) / s
+        X, Y = np.meshgrid(xs.astype(np.float32), ys.astype(np.float32))
+        self.X, self.Y = X, Y
+        self.W = min(1.6, float(xs.max()) * 0.9)  # half width of the eye opening
+        t = np.clip(np.abs(X) / self.W, 0, 1)
+        self.t = t
+        self.base = (1 - t * t) ** 0.8          # lid curve profile, 0 at corners
+
+        # eyeball sphere (static part)
+        r2 = X * X + Y * Y
+        self.ball = r2 < R * R
+        z = np.sqrt(np.maximum(R * R - r2, 0))
+        self.n = np.stack([X / R, Y / R, z / R])
+        lam = np.clip(np.tensordot(LIGHT, self.n, 1), 0, 1)
+        self.scl_shade = 0.55 + 0.45 * lam
+
+        # static textures
+        v = 1 - np.abs(2 * fbm(rows, cols, rng, (12, 6, 3)) - 1)
+        v2 = 1 - np.abs(2 * fbm(rows, cols, rng, (7, 3, 2)) - 1)
+        edge = smoothstep(0.30, 1.05, np.sqrt(r2) / R)
+        self.veins = np.maximum(smoothstep(0.86, 0.97, v), 0.6 * smoothstep(0.9, 0.98, v2)) * edge
+        self.skin = fbm(rows, cols, rng, (10, 5, 2, 1))
+        self.speck = rng.random((rows, cols)).astype(np.float32)
+        ell = np.sqrt((X / (self.W * 1.15)) ** 2 + (Y / 1.0) ** 2)
+        self.vignette = smoothstep(1.35, 0.55, ell)
+
+        f = rng.random(NB)
+        f = np.convolve(np.concatenate([f[-2:], f, f[:2]]), np.ones(3) / 3, "same")[2:-2]
+        self.fibers = ((f - f.min()) / (f.max() - f.min())) ** 1.6
+        self.crypts = rng.random(NB) > 0.85
+
+        self.glitch_until = 0.0
+        self.next_glitch = time.monotonic() + rng.uniform(1, 5)
+        self.bands = []
+
+    # --------------------------------------------------------------
+    def render(self, yaw, pitch, open_, pupil, now, agitation, shimmer=True):
+        key = (round(yaw, 5), round(pitch, 5), round(open_, 4), round(pupil, 4))
+        if key != getattr(self, "_key", None):         # heavy part only when the eye moves
+            self._key = key
+            self._lum, self._col = self._shade(yaw, pitch, open_, pupil)
+        lum, col = self._lum, self._col
+
+        # ink shimmer: steady SHIMMER_HZ regardless of motion
+        if now - getattr(self, "_noise_t", -1.0) >= 1 / SHIMMER_HZ - 0.005:
+            self._noise_t = now
+            self._noise = (self.rng.random(lum.shape, np.float32) - 0.5) * (0.04 + 0.1 * agitation)
+        lum = lum + self._noise
+        nchar = self.nchar
+        idx = (np.clip(lum, 0, 1) * (nchar - 1) + 0.5).astype(np.intp)
+        col = col * (0.70 + 0.30 * np.clip(lum, 0, 1))[..., None]
+        col = np.clip(col, 0, 255).astype(np.uint32)
+
+        idx, col = self._glitch(idx, col, now, agitation)
+        packed = (col[..., 0] << 16) | (col[..., 1] << 8) | col[..., 2]
+        return idx, packed
+
+    def _shade(self, yaw, pitch, open_, pupil):
+        X, Y, t, base, n = self.X, self.Y, self.t, self.base, self.n
+
+        # lids
+        yt_open = -0.68 * base - 0.05 * X / self.W + 0.04 + 0.22 * pitch * base
+        yb = 0.50 * base - 0.03 * X / self.W + 0.04 + 0.08 * pitch * base
+        close = 0.30 * base + 0.04
+        yt = close + (yt_open - close) * open_
+        inside = (Y > yt) & (Y < yb) & (t < 1)
+
+        # gaze
+        g = np.array([math.sin(yaw) * math.cos(pitch), math.sin(pitch),
+                      math.cos(yaw) * math.cos(pitch)], np.float32)
+        c = np.tensordot(g, n, 1)
+        ang = np.arccos(np.clip(c, -1, 1))
+        ir = ang / IRIS
+        u = np.cross(g, [0.0, 1.0, 0.0])
+        u /= np.linalg.norm(u)
+        v = np.cross(g, u)
+        theta = np.arctan2(np.tensordot(v, n, 1), np.tensordot(u, n, 1))
+        tb = ((theta / (2 * math.pi) + 0.5) * NB).astype(int) % NB
+
+        lum = np.zeros_like(X)
+        col = np.zeros(X.shape + (3,), np.float32)
+
+        # sclera
+        d_up = Y - yt
+        shadow = 1 - 0.65 * np.exp(-np.maximum(d_up, 0) / 0.13)
+        corner = smoothstep(0.72, 1.0, t)
+        scl_l = 0.62 * self.scl_shade * shadow * (1 - 0.45 * corner)
+        scl_l = scl_l * (1 - 0.35 * self.veins)
+        white = np.array([236, 230, 228], np.float32)
+        red = np.array([205, 22, 42], np.float32)
+        pink = np.array([200, 95, 100], np.float32)
+        vein_mix = np.clip(self.veins * 1.4, 0, 1)[..., None]
+        scl_c = white * (1 - vein_mix) + red * vein_mix
+        scl_c = scl_c * (1 - corner[..., None] * 0.6) + pink * corner[..., None] * 0.6
+        outside_ball = ~self.ball
+        scl_l = np.where(outside_ball, 0.08, scl_l)
+
+        # iris
+        fib = self.fibers[tb]
+        radial = 0.55 + 0.45 * np.sin(np.clip(ir, 0, 1) * math.pi)
+        iris_l = 0.40 + 0.70 * fib * radial
+        iris_l += 0.35 * np.exp(-((ir - 0.42) / 0.05) ** 2)           # collarette
+        iris_l *= np.where(self.crypts[tb] & (ir > 0.5) & (ir < 0.85), 0.35, 1.0)
+        iris_l *= 1 - 0.97 * smoothstep(0.78, 0.95, ir)               # limbal ring
+        iris_l *= shadow
+        hot = np.clip(fib * radial - 0.5, 0, 1)[..., None] * 1.8
+        iris_c = red * (1 - hot) + np.array([255, 120, 115], np.float32) * hot
+        is_iris = (ir < 1.0) & self.ball
+        pr = PUPIL * pupil / IRIS
+        is_pupil = (ir < pr) & self.ball
+        iris_l = np.where(is_pupil, 0.0, iris_l)
+        iris_l = np.where(is_iris & ~is_pupil & (ir < pr + 0.05), 0.95, iris_l)
+
+        eye_l = np.where(is_iris, iris_l, scl_l)
+        eye_c = np.where(is_iris[..., None], iris_c, scl_c)
+
+        # specular highlight on the cornea
+        hx, hy = R * g[0] - 0.13, R * g[1] - 0.14
+        hl = np.exp(-(((X - hx) ** 2 + (Y - hy) ** 2) / 0.0028))
+        eye_l = np.maximum(eye_l, hl * shadow)
+        eye_c = eye_c * (1 - hl[..., None]) + 255 * hl[..., None]
+
+        # waterline (lower lid rim)
+        wl = inside & (yb - Y < 0.035)
+        eye_l = np.where(wl, 0.55, eye_l)
+        eye_c = np.where(wl[..., None], pink, eye_c)
+
+        # skin around the eye
+        hi = smoothstep(0.52, 0.78, self.skin)
+        skin_l = 0.02 + 0.35 * hi * (self.speck > 0.55)
+        sb = base + 0.15
+        for k, off, w_, a in ((1.45, -0.13, 0.024, 0.75), (1.85, -0.25, 0.018, 0.45)):
+            crease = np.abs(Y - (yt_open * k + off * sb)) < w_ * (0.5 + base)
+            skin_l = np.where(crease & (Y < 0), skin_l + a * base, skin_l)
+        under = np.abs(Y - (yb * 1.3 + 0.09)) < 0.02 * (0.5 + base)
+        skin_l = np.where(under & (Y > 0), skin_l + 0.4 * base, skin_l)
+        # upper-lid rim + lashes
+        above = yt - Y
+        rim = (above >= 0) & (above < 0.045) & (t < 1)
+        lash_zone = (above > 0) & (above < 0.10 + 0.16 * base * open_) & (t < 0.97)
+        phase = X * 34 + above * 22 * np.sign(X)
+        lash = lash_zone & ((phase % 1.0) < 0.22)
+        skin_l = np.where(lash, 0.80, skin_l)
+        skin_l = np.where(rim, 0.95, skin_l)
+        lowrim = (Y - yb >= 0) & (Y - yb < 0.03) & (t < 1)
+        skin_l = np.where(lowrim, 0.7, skin_l)
+        skin_mix = np.clip(self.skin * 1.2 - 0.2, 0, 1)[..., None]
+        skin_c = np.array([175, 160, 160], np.float32) * (1 - skin_mix) + red * skin_mix
+        skin_c = np.where((rim | lowrim)[..., None], np.array([225, 70, 80], np.float32), skin_c)
+        skin_l = skin_l * self.vignette
+
+        lum = np.where(inside, eye_l, skin_l)
+        col = np.where(inside[..., None], eye_c, skin_c)
+
+        return lum.astype(np.float32), col.astype(np.float32)
+
+    # --------------------------------------------------------------
+    def _glitch(self, idx, col, now, agitation):
+        rng = self.rng
+        if now >= self.next_glitch:
+            dur = rng.uniform(0.08, 0.35)
+            self.glitch_until = now + dur
+            self.next_glitch = now + dur + rng.uniform(0.6, 5.0) * (1 - 0.8 * agitation)
+            self.bands = []
+            for _ in range(rng.integers(1, 5)):
+                r0 = int(rng.integers(0, self.rows - 2))
+                h = int(rng.integers(1, max(2, self.rows // 8)))
+                self.bands.append((r0, min(self.rows, r0 + h), int(rng.integers(-14, 15)),
+                                   int(rng.integers(1, 4))))
+        if now < self.glitch_until:
+            for r0, r1, sh, split in self.bands:
+                jitter = int(rng.integers(-2, 3))
+                idx[r0:r1] = np.roll(idx[r0:r1], sh + jitter, axis=1)
+                band = np.roll(col[r0:r1], sh + jitter, axis=1)
+                band[..., 0] = np.roll(band[..., 0], split, axis=1)
+                band[..., 1] = np.roll(band[..., 1], -split, axis=1)
+                band[..., 2] = np.roll(band[..., 2], -split, axis=1)
+                col[r0:r1] = band
+        elif agitation > 0.5:                      # fast cursor: global RGB split
+            col = col.copy()
+            col[..., 0] = np.roll(col[..., 0], 1, axis=1)
+            col[..., 1] = np.roll(col[..., 1], -1, axis=1)
+            col[..., 2] = np.roll(col[..., 2], -1, axis=1)
+        return idx, col
+
+
+# ---------------------------------------------------------------- behaviour
+class EyeState:
+    """Shared, time-based behaviour: cursor speed, blinking, pupil, idle saccades.
+    Call update(now, cursor) often (e.g. 60 Hz); read .cur .look .open .pupil .agitation."""
+
+    def __init__(self):
+        self.rng = np.random.default_rng()
+        self.now = time.monotonic()
+        self.cur = (0.0, 0.0)
+        self.look = (0.0, 0.0)
+        self.last_move = self.now
+        self.speed = 0.0
+        self.open = 1.0
+        self.pupil = 1.0
+        self.agitation = 0.0
+        self.blink_at = self.now + 3
+        self.blink_dur = 0.0
+        self.blink_start = 0.0
+        self.idle_target = (0.0, 0.0)
+        self.next_saccade = 0.0
+
+    def update(self, now, p):
+        dt = max(1e-3, now - self.now)
+        self.now = now
+        if p is not None:
+            d = math.hypot(p[0] - self.cur[0], p[1] - self.cur[1])
+            if d > 0.5:
+                self.last_move = now
+            self.speed += (d / dt - self.speed) * (1 - math.exp(-7.1 * dt))
+            self.cur = p
+        idle = now - self.last_move
+        rng = self.rng
+
+        # blinking
+        if now >= self.blink_at:
+            self.blink_dur = rng.uniform(0.16, 0.24)
+            self.blink_start = now
+            self.blink_at = now + rng.uniform(2.5, 8.0)
+            if rng.random() < 0.15:                 # double blink
+                self.blink_at = now + 0.35
+        if self.blink_dur and now - self.blink_start < self.blink_dur:
+            self.open = abs(math.cos(math.pi * (now - self.blink_start) / self.blink_dur))
+        else:
+            self.blink_dur = 0.0
+            self.open = min(1.0, self.open + 4.0 * dt)
+
+        # pupil & agitation
+        self.agitation = min(1.0, self.speed / 3500)
+        target_p = 1.3 if idle > 3 else 1.0 - 0.35 * self.agitation
+        self.pupil += (target_p - self.pupil) * (1 - math.exp(-3.25 * dt))
+        if abs(target_p - self.pupil) < 0.002:
+            self.pupil = target_p
+
+        # idle saccades around the last cursor position
+        look = self.cur
+        if idle > 4:
+            if now >= self.next_saccade:
+                self.idle_target = (rng.uniform(-260, 260), rng.uniform(-150, 150))
+                self.next_saccade = now + rng.uniform(1.5, 4.0)
+            look = (self.cur[0] + self.idle_target[0], self.cur[1] + self.idle_target[1])
+        self.look = look
+        return dt
+
+
+class Gaze:
+    """Per-monitor eye direction, eased toward the look point."""
+
+    def __init__(self):
+        self.yaw = self.pitch = 0.0
+
+    def update(self, look, cx, cy, height, dt):
+        dist = height * 0.75
+        tyaw = max(-0.62, min(0.62, math.atan2(look[0] - cx, dist)))
+        tpitch = max(-0.42, min(0.42, math.atan2(look[1] - cy, dist)))
+        k = 1 - math.exp(-8.6 * dt)
+        dyaw, dpitch = (tyaw - self.yaw) * k, (tpitch - self.pitch) * k
+        if abs(dyaw) + abs(dpitch) < 2e-4:          # settled: snap, stop easing
+            self.yaw, self.pitch = tyaw, tpitch
+        else:
+            self.yaw += dyaw
+            self.pitch += dpitch
+
+
+def eye_dirty(eye, state, gaze, last_key):
+    """Should this frame be redrawn? Returns (dirty, key)."""
+    now = state.now
+    key = (round(gaze.yaw, 5), round(gaze.pitch, 5), round(state.open, 4), round(state.pupil, 4))
+    if eye is None:
+        return True, key
+    glitching = now < eye.glitch_until or now >= eye.next_glitch
+    shimmer_due = now - getattr(eye, "_noise_t", -1.0) >= 1 / SHIMMER_HZ - 0.005
+    return key != last_key or glitching or shimmer_due, key

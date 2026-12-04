@@ -1,0 +1,7 @@
+#!/bin/sh
+# Toggle the ASCII-eye live wallpaper (Linux / Hyprland).
+DIR=$(dirname "$(readlink -f "$0")")
+if pgrep -f "^python3 .*eye_linux.py" >/dev/null; then
+    pkill -f "^python3 .*eye_linux.py"; exit 0
+fi
+GSK_RENDERER=cairo LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so exec python3 "$DIR/eye_linux.py" "$@" >/dev/null 2>&1

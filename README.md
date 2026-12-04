@@ -1,0 +1,83 @@
+# ASCII Eye Wallpaper
+
+A live wallpaper: a huge crimson eye drawn from ASCII characters that **follows your cursor**. It blinks, its pupil dilates when you go idle and narrows when you move fast, it glances around on its own, and it glitches now and then. Every monitor gets its own eye.
+
+![demo](docs/demo.gif)
+
+*Rendered offline with `tools/render_demo.py`. Full clip: [docs/demo.mp4](docs/demo.mp4)*
+
+> Живые обои: огромный красный глаз из ASCII-символов следит за курсором, моргает, расширяет зрачок, оглядывается и иногда глитчит. Отдельный глаз на каждом мониторе. Работает на Linux (Hyprland) и Windows 10/11.
+
+## Features
+
+- 3D eyeball shaded on a grid of glyph cells (numpy): iris fibres, veins, lids, lashes, highlight
+- follows the cursor across all monitors, with eased, saccade-like motion
+- blinks (sometimes twice), pupil reacts to idle time and cursor speed
+- RGB-split and row-shift glitches, steady "ink" shimmer
+- rendering is aligned to the display refresh; the heavy shading is cached while the eye is still
+
+## Linux (Hyprland / wlroots)
+
+Runs as a layer-shell surface under your windows. Cursor position comes from the Hyprland IPC socket, so the cursor tracking is Hyprland-specific.
+
+Dependencies (Arch package names):
+
+```sh
+sudo pacman -S python-gobject gtk4 gtk4-layer-shell python-cairo python-numpy noto-fonts
+```
+
+Run / stop (the launcher toggles):
+
+```sh
+./eye-wallpaper
+```
+
+Autostart — add to your Hyprland config:
+
+```ini
+exec-once = /path/to/ascii-eye-wallpaper/eye-wallpaper
+```
+
+Options (environment variables):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `EYE_BAR` | `1` | `0` hides the two small manga-eye tiles in the top bar |
+| `EYE_BAR_X` | `560` | left edge of the bar tiles, px from the monitor's left |
+| `EYE_BAR_Y` | `3` | top margin of the bar tiles |
+
+## Windows 10 / 11
+
+The eye window is placed into the desktop's `WorkerW` layer, behind the desktop icons (the same technique Wallpaper Engine and Lively Wallpaper use).
+
+> **Status: experimental.** The Windows front-end is tested only in `--window` mode; the behind-the-icons part has not been tried on real Windows yet. Issues and PRs are welcome.
+
+1. Install [Python 3.10+](https://www.python.org/downloads/) (tick *Add python.exe to PATH*).
+2. In this folder:
+   ```bat
+   pip install -r requirements-windows.txt
+   ```
+3. Double-click **`run_windows.bat`** to start, **`stop_windows.bat`** to stop (your normal wallpaper comes back).
+
+Autostart: press `Win+R`, type `shell:startup`, and put a shortcut to `run_windows.bat` there.
+
+Debug in a normal window (works on any OS):
+
+```bat
+python eye_windows.py --window
+```
+
+## How it works
+
+| File | What it does |
+|---|---|
+| `eye_core.py` | platform-independent: eye shading on a glyph-cell grid, blinking / pupil / saccade behaviour, gaze easing |
+| `eye_linux.py` | GTK4 + gtk4-layer-shell front-end, cairo glyph atlas, Hyprland cursor, optional bar tiles |
+| `eye_windows.py` | pygame + Win32 (ctypes) front-end, WorkerW embedding, DPI-aware multi-monitor |
+| `tools/render_demo.py` | renders a demo clip offline with ffmpeg |
+
+Each frame the core returns a glyph index and an RGB colour per cell; the front-end expands them to pixels with a glyph atlas (coverage mask × per-cell colour).
+
+## License
+
+MIT
