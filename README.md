@@ -4,7 +4,7 @@ A live wallpaper: a huge crimson eye drawn from ASCII characters that **follows 
 
 ![demo](docs/demo.gif)
 
-*Rendered offline with `tools/render_demo.py` (styles: human, vampire + mix, demon, machine, cat + reptile, shadow). Full 27 s clip: [docs/demo.mp4](docs/demo.mp4)*
+*Rendered offline with `tools/render_demo.py` (styles: human, vampire + mix, demon, machine, cat + reptile, shadow, alucard; 4 → 24 small eyes; GIF at 2× speed). Full 32 s clip: [docs/demo.mp4](docs/demo.mp4)*
 
 > Живые обои: огромный красный глаз из ASCII-символов следит за курсором, моргает, расширяет зрачок, оглядывается и иногда глитчит. Отдельный глаз на каждом мониторе. Работает на Linux (Hyprland) и Windows 10/11.
 
