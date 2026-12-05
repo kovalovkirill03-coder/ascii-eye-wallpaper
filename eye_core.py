@@ -18,6 +18,7 @@ R = 1.35                # eyeball radius (units: half screen height = 1)
 IRIS = 0.40             # iris angular radius, rad
 PUPIL = 0.15            # pupil angular radius, rad (scaled by dilation)
 NB = 160                # iris fiber count
+DEFAULT_COLOR = (205, 22, 42)   # crimson accent
 LIGHT = np.array([-0.35, -0.45, 0.82]) / np.linalg.norm([-0.35, -0.45, 0.82])
 
 
@@ -88,9 +89,22 @@ class Eye:
         self.fibers = ((f - f.min()) / (f.max() - f.min())) ** 1.6
         self.crypts = rng.random(NB) > 0.85
 
+        self.set_color(DEFAULT_COLOR)
         self.glitch_until = 0.0
         self.next_glitch = time.monotonic() + rng.uniform(1, 5)
         self.bands = []
+
+    def set_color(self, rgb):
+        """Accent colour (r, g, b 0-255) of veins, iris and lid rims; the rest is derived."""
+        a = np.array(rgb, np.float32)
+        if getattr(self, "accent", None) is not None and np.array_equal(a, self.accent):
+            return
+        w = np.array([255, 255, 255], np.float32)
+        self.accent = a
+        self.pink = a * 0.6 + np.array([200, 200, 200], np.float32) * 0.4
+        self.hot = a * 0.5 + w * 0.5
+        self.rimc = a * 0.75 + w * 0.25
+        self._key = None                                  # re-shade
 
     # --------------------------------------------------------------
     def render(self, yaw, pitch, open_, pupil, now, agitation, shimmer=True):
@@ -146,8 +160,8 @@ class Eye:
         scl_l = 0.62 * self.scl_shade * shadow * (1 - 0.45 * corner)
         scl_l = scl_l * (1 - 0.35 * self.veins)
         white = np.array([236, 230, 228], np.float32)
-        red = np.array([205, 22, 42], np.float32)
-        pink = np.array([200, 95, 100], np.float32)
+        red = self.accent
+        pink = self.pink
         vein_mix = np.clip(self.veins * 1.4, 0, 1)[..., None]
         scl_c = white * (1 - vein_mix) + red * vein_mix
         scl_c = scl_c * (1 - corner[..., None] * 0.6) + pink * corner[..., None] * 0.6
@@ -163,7 +177,7 @@ class Eye:
         iris_l *= 1 - 0.97 * smoothstep(0.78, 0.95, ir)               # limbal ring
         iris_l *= shadow
         hot = np.clip(fib * radial - 0.5, 0, 1)[..., None] * 1.8
-        iris_c = red * (1 - hot) + np.array([255, 120, 115], np.float32) * hot
+        iris_c = red * (1 - hot) + self.hot * hot
         is_iris = (ir < 1.0) & self.ball
         pr = PUPIL * pupil / IRIS
         is_pupil = (ir < pr) & self.ball
@@ -205,7 +219,7 @@ class Eye:
         skin_l = np.where(lowrim, 0.7, skin_l)
         skin_mix = np.clip(self.skin * 1.2 - 0.2, 0, 1)[..., None]
         skin_c = np.array([175, 160, 160], np.float32) * (1 - skin_mix) + red * skin_mix
-        skin_c = np.where((rim | lowrim)[..., None], np.array([225, 70, 80], np.float32), skin_c)
+        skin_c = np.where((rim | lowrim)[..., None], self.rimc, skin_c)
         skin_l = skin_l * self.vignette
 
         lum = np.where(inside, eye_l, skin_l)
@@ -263,6 +277,9 @@ class EyeState:
         self.blink_start = 0.0
         self.idle_target = (0.0, 0.0)
         self.next_saccade = 0.0
+        self.idle_after = 4.0               # s without cursor motion before looking around
+        self.saccade = (260, 150)           # px range of idle glances around the cursor
+        self.saccade_every = (1.5, 4.0)     # s between idle glances
 
     def update(self, now, p):
         dt = max(1e-3, now - self.now)
@@ -298,10 +315,11 @@ class EyeState:
 
         # idle saccades around the last cursor position
         look = self.cur
-        if idle > 4:
+        if idle > self.idle_after:
             if now >= self.next_saccade:
-                self.idle_target = (rng.uniform(-260, 260), rng.uniform(-150, 150))
-                self.next_saccade = now + rng.uniform(1.5, 4.0)
+                sx, sy = self.saccade
+                self.idle_target = (rng.uniform(-sx, sx), rng.uniform(-sy, sy))
+                self.next_saccade = now + rng.uniform(*self.saccade_every)
             look = (self.cur[0] + self.idle_target[0], self.cur[1] + self.idle_target[1])
         self.look = look
         return dt
@@ -363,11 +381,23 @@ class SmallEyes:
             eye = Eye(c, r, seed * 31 + i, nchar)
             st = EyeState()
             st.blink_at = st.now + rng.uniform(0.5, 9.0)     # don't blink in unison
+            # idle: each looks around on its own, wide and at its own pace
+            st.idle_after = rng.uniform(1.0, 5.0)
+            st.saccade = (2600, 1500)
+            st.saccade_every = (0.8, 3.5)
             yy, xx = np.mgrid[0:r, 0:c].astype(np.float32)
             ell = np.hypot((xx + 0.5 - c / 2) / (c / 2), (yy + 0.5 - r / 2) / (r / 2))
             fade = smoothstep(1.0, 0.7, ell)                  # soft oval edge, no box
             self.items.append(dict(eye=eye, st=st, gaze=Gaze(), key=None,
                                    r0=r0, c0=c0, r=r, c=c, fade=fade))
+
+    def set_color(self, rgb):
+        if getattr(self, "color", None) == tuple(rgb):
+            return
+        self.color = tuple(rgb)
+        for it in self.items:
+            it["eye"].set_color(rgb)
+            it["key"] = None
 
     def step(self, now, cur, ox, oy, height, dt):
         """cur: cursor px; (ox, oy): screen px of grid cell (0, 0). Returns dirty."""

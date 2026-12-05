@@ -1,6 +1,6 @@
 # ASCII Eye Wallpaper
 
-A live wallpaper: a huge crimson eye drawn from ASCII characters that **follows your cursor**. It blinks, its pupil dilates when you go idle and narrows when you move fast, it glances around on its own, and it glitches now and then. Every monitor gets its own big eye with a few smaller ones around it, each blinking and glancing on its own.
+A live wallpaper: a huge crimson eye drawn from ASCII characters that **follows your cursor**. It blinks, its pupil dilates when you go idle and narrows when you move fast, it glances around on its own, and it glitches now and then. Every monitor gets its own big eye with a few smaller ones around it, each blinking and glancing around on its own. Colours are configurable.
 
 ![demo](docs/demo.gif)
 
@@ -38,9 +38,12 @@ Manual control:
 eye-wallpaper             # toggle
 eye-wallpaper --start     # start if not running
 eye-wallpaper --stop
+eye-wallpaper --settings  # window: on/off, colours of the big and small eyes, how many eyes, bar tiles
 ```
 
-Options (environment variables):
+Settings live in `~/.config/eye-wallpaper/config.json`; the running wallpaper applies changes immediately. On JaKooLit dotfiles you can add an entry to the `Super+W` wallpaper menu that runs `eye-wallpaper --settings`.
+
+Defaults for a fresh config (environment variables):
 
 | Variable | Default | Meaning |
 |---|---|---|

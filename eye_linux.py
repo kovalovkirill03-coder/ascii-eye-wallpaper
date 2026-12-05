@@ -24,13 +24,12 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 from gi.repository import Gtk4LayerShell as LS  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import eye_config  # noqa: E402
 from eye_core import CH, CHARS, CW, Eye, EyeState, Gaze, SmallEyes, eye_dirty  # noqa: E402
 
 STATE_HZ = 60           # cursor / blink / pupil state updates
 TARGET_FPS = 30         # desktop eye renders aligned to vblank near this rate
 FONT = "Noto Sans Mono"
-SHOW_BAR = os.environ.get("EYE_BAR", "1") != "0"
-EXTRA = int(os.environ.get("EYE_EXTRA", 6))   # small eyes around the big one
 
 
 def build_atlas():
@@ -104,13 +103,26 @@ class EyeView(Gtk.DrawingArea):
             self.queue_draw()
         return True
 
+    def small_n(self, cols, rows):
+        """How many small eyes fit for the current setting (cached per setting)."""
+        key = (cols, rows, self.app.cfg["extra"])
+        if getattr(self, "_small_key", None) != key:
+            self._small_key = key
+            self._small_n = len(SmallEyes(cols, rows, 1, 0, key[2]).items) if key[2] else 0
+        return self._small_n
+
     def on_draw(self, _area, cr, w, h):
         cols, rows = w // CW, h // CH
         if cols < 10 or rows < 5:
             return
         if self.eye is None or (self.eye.cols, self.eye.rows) != (cols, rows):
             self.eye = Eye(cols, rows, self.seed, ATLAS.shape[0])
-            self.small = SmallEyes(cols, rows, ATLAS.shape[0], self.seed, EXTRA)
+            self.small = None
+        cfg = self.app.cfg
+        if self.small is None or len(self.small.items) != self.small_n(cols, rows):
+            self.small = SmallEyes(cols, rows, ATLAS.shape[0], self.seed, cfg["extra"])
+        self.eye.set_color(eye_config.hex_rgb(cfg["color"]))
+        self.small.set_color(eye_config.hex_rgb(cfg["small_color"]))
         st = self.app.st
         idx, packed = self.eye.render(self.gaze.yaw, self.gaze.pitch, st.open, st.pupil,
                                       st.now, st.agitation)
@@ -434,6 +446,8 @@ class App(Gtk.Application):
         self.sock = hypr_socket_path()
         self.st = EyeState()
         self.now = self.st.now
+        self.cfg = eye_config.load()
+        self.cfg_mtime = eye_config.mtime()
 
     def do_activate(self):
         if self.windows:
@@ -447,6 +461,19 @@ class App(Gtk.Application):
         mons.connect("items-changed", lambda *_: GLib.idle_add(self.rebuild))
         self.rebuild()
         GLib.timeout_add(1000 // STATE_HZ, self.tick)
+        GLib.timeout_add(500, self.watch_config)
+
+    def watch_config(self):
+        """Apply changes from the settings window live."""
+        m = eye_config.mtime()
+        if m != self.cfg_mtime:
+            self.cfg_mtime = m
+            old, self.cfg = self.cfg, eye_config.load()
+            if old["bar"] != self.cfg["bar"]:
+                self.rebuild()
+            for w in self.windows:
+                w.get_child().queue_draw()
+        return True
 
     def rebuild(self):
         for w in self.windows:
@@ -467,7 +494,7 @@ class App(Gtk.Application):
             win.set_child(EyeView(self, m, seed=1337 + i))
             win.present()
             self.windows.append(win)
-            if not SHOW_BAR:
+            if not self.cfg["bar"]:
                 continue
 
             bar = Gtk.Window(application=self)

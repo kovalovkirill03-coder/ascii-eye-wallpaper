@@ -1,0 +1,52 @@
+"""Settings shared by the wallpaper and the settings window (JSON file)."""
+import json
+import os
+
+PATH = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
+                    "eye-wallpaper", "config.json")
+
+DEFAULTS = {
+    "enabled": True,                 # start on login (launcher --start respects it)
+    "color": "#cd162a",              # big eye accent
+    "small_color": "#cd162a",        # small eyes accent
+    "extra": int(os.environ.get("EYE_EXTRA", 6)),
+    "bar": os.environ.get("EYE_BAR", "1") != "0",
+}
+
+PRESETS = [                          # name, hex
+    ("Багровый", "#cd162a"), ("Алый", "#ff3b30"), ("Оранжевый", "#ff7a00"),
+    ("Золотой", "#e0b020"), ("Ядовитый", "#39ff14"), ("Бирюзовый", "#00d4c0"),
+    ("Синий", "#2a6bff"), ("Фиолетовый", "#9b30ff"), ("Розовый", "#ff2d95"),
+    ("Белый", "#d8d8d8"),
+]
+
+
+def load():
+    cfg = dict(DEFAULTS)
+    try:
+        with open(PATH) as f:
+            cfg.update({k: v for k, v in json.load(f).items() if k in DEFAULTS})
+    except (OSError, ValueError):
+        pass
+    cfg["extra"] = max(0, min(8, int(cfg["extra"])))
+    return cfg
+
+
+def save(cfg):
+    os.makedirs(os.path.dirname(PATH), exist_ok=True)
+    tmp = PATH + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cfg, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, PATH)
+
+
+def mtime():
+    try:
+        return os.path.getmtime(PATH)
+    except OSError:
+        return 0.0
+
+
+def hex_rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
