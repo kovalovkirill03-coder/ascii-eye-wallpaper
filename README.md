@@ -24,6 +24,7 @@ A live wallpaper: a huge crimson eye drawn from ASCII characters that **follows 
 - follows the cursor across all monitors, with eased, saccade-like motion
 - blinks (sometimes twice), pupil reacts to idle time and cursor speed
 - 8 eye styles, separate colours for the eye and the iris, 0–24 small eyes with their own blinking and glances; they never overlap the big eye, which shrinks to make room
+  > **Old or weak PC?** Keep the small eyes at 0–6. Each one costs CPU (the wallpaper renders on the CPU): on an i7-12650H laptop with two 1080p monitors it is ~35% of one core with none, ~57% with 12 and ~67% with 24, more while the cursor moves. The alucard preset turns on all 24.
 - RGB-split and row-shift glitches, steady "ink" shimmer
 - rendering is aligned to the display refresh; the heavy shading is cached while the eye is still
 

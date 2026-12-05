@@ -37,14 +37,14 @@ TEXT = {                             # settings window strings
         "title": "Глаза — настройки", "on": "ВКЛ", "style": "СТИЛЬ", "bright": "ЯРК",
         "for": "ЦВЕТ И СТИЛЬ ДЛЯ", "big": "БОЛЬШОЙ", "small": "МАЛЫЕ", "all": "ВСЕ",
         "eye": "ГЛАЗ", "iris": "РАДУЖКА", "same": "Радужка того же цвета, что и глаз",
-        "count": "МАЛЫХ ГЛАЗ", "bar": "ГЛАЗА В ПАНЕЛИ", "wall": "ОБОИ…", "reset": "СБРОС",
+        "count": "МАЛЫХ ГЛАЗ", "count_tip": "Каждый глаз нагружает процессор. На старых или слабых ПК лучше 0–6, не все 24.", "bar": "ГЛАЗА В ПАНЕЛИ", "wall": "ОБОИ…", "reset": "СБРОС",
         "styles": ["ЧЕЛОВЕК", "КОШКА", "ЗМЕЯ", "ДЕМОН", "МЕХА", "ВАМПИР", "ТЕНЬ", "МИКС", "АЛУКАРД"],
     },
     "en": {
         "title": "Eyes — settings", "on": "ON", "style": "STYLE", "bright": "BRT",
         "for": "COLOUR & STYLE FOR", "big": "BIG", "small": "SMALL", "all": "ALL",
         "eye": "EYE", "iris": "IRIS", "same": "Iris the same colour as the eye",
-        "count": "SMALL EYES", "bar": "EYES IN THE BAR", "wall": "WALLPAPER…", "reset": "RESET",
+        "count": "SMALL EYES", "count_tip": "Each eye costs CPU. On old or weak PCs keep it at 0–6, not all 24.", "bar": "EYES IN THE BAR", "wall": "WALLPAPER…", "reset": "RESET",
         "styles": ["HUMAN", "CAT", "SNAKE", "DEMON", "MACHINE", "VAMPIRE", "SHADOW", "MIX", "ALUCARD"],
     },
 }

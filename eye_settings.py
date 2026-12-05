@@ -359,6 +359,8 @@ class Settings(Gtk.ApplicationWindow):
         sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 24, 1)
         sc.set_value(self.cfg["extra"])
         self.count_sc = sc
+        sc.set_tooltip_text(T["count_tip"])
+        l.set_tooltip_text(T["count_tip"])
         sc.set_digits(0)
         sc.set_draw_value(True)
         sc.set_value_pos(Gtk.PositionType.RIGHT)
