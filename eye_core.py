@@ -94,6 +94,7 @@ class Eye:
         self.crypts = rng.random(NB) > 0.85
 
         self.style = "human"
+        self.iris_rgb = None                    # None: iris follows the accent colour
         self.set_color(DEFAULT_COLOR)
         self.glitch_until = 0.0
         self.next_glitch = time.monotonic() + rng.uniform(1, 5)
@@ -109,7 +110,22 @@ class Eye:
         self.pink = a * 0.6 + np.array([200, 200, 200], np.float32) * 0.4
         self.hot = a * 0.5 + w * 0.5
         self.rimc = a * 0.75 + w * 0.25
+        self._iris_derive()
         self._key = None                                  # re-shade
+
+    def set_iris_color(self, rgb):
+        """Separate iris colour (r, g, b), or None to follow the accent colour."""
+        rgb = None if rgb is None else tuple(int(c) for c in rgb)
+        if rgb == self.iris_rgb:
+            return
+        self.iris_rgb = rgb
+        self._iris_derive()
+        self._key = None
+
+    def _iris_derive(self):
+        a = self.accent if self.iris_rgb is None else np.array(self.iris_rgb, np.float32)
+        self.iris_a = a
+        self.iris_hot = a * 0.5 + np.array([255, 255, 255], np.float32) * 0.5
 
     def set_style(self, style):
         style = style if style in STYLES else "human"
@@ -183,7 +199,7 @@ class Eye:
             scl_c = white * (1 - vm) + red * vm
             scl_l = 0.55 * self.scl_shade * shadow * (1 - 0.3 * corner)
             halo = np.exp(-np.maximum(ir - 1, 0) / 0.35)[..., None]   # red glow round the iris
-            scl_c = scl_c * (1 - 0.7 * halo) + red * 0.7 * halo
+            scl_c = scl_c * (1 - 0.7 * halo) + self.iris_a * 0.7 * halo
             scl_l = scl_l + 0.25 * halo[..., 0] * shadow
         elif sty == "cat":
             scl_l = scl_l * 0.75
@@ -232,7 +248,7 @@ class Eye:
         hot = np.clip(fib * radial - 0.5, 0, 1)[..., None] * hot_k
         if sty == "cat":                                            # warm glow round the pupil
             hot = np.maximum(hot, smoothstep(0.7, 0.1, ir)[..., None] * 0.8)
-        iris_c = red * (1 - hot) + self.hot * hot
+        iris_c = self.iris_a * (1 - hot) + self.iris_hot * hot
         is_iris = (ir < 1.0) & self.ball
         if sty in ("cat", "reptile"):                               # vertical slit
             hw = pr * 0.45
@@ -476,6 +492,14 @@ class SmallEyes:
         self.color = tuple(rgb)
         for it in self.items:
             it["eye"].set_color(rgb)
+            it["key"] = None
+
+    def set_iris_color(self, rgb):
+        if getattr(self, "iris", 0) == rgb:
+            return
+        self.iris = rgb
+        for it in self.items:
+            it["eye"].set_iris_color(rgb)
             it["key"] = None
 
     def set_style(self, style):

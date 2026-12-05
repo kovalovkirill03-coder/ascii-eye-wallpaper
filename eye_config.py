@@ -9,6 +9,8 @@ DEFAULTS = {
     "enabled": True,                 # start on login (launcher --start respects it)
     "color": "#cd162a",              # big eye accent
     "small_color": "#cd162a",        # small eyes accent
+    "iris": "",                      # big eye iris colour, "" = same as "color"
+    "small_iris": "",                # small eyes iris colour, "" = same as "small_color"
     "style": "human",                # big eye style (eye_core.STYLES)
     "small_style": "human",          # small eyes: a style or "mix"
     "extra": int(os.environ.get("EYE_EXTRA", 6)),

@@ -24,7 +24,7 @@ import eye_config  # noqa: E402
 LAUNCHER = os.path.join(DIR, "eye-wallpaper")
 WALLPAPER_PICKER = os.environ.get(
     "EYE_WALLPAPER_PICKER", "qs -n -p ~/.config/quickshell/hyprquickpaper")
-W, H = 640, 500
+W, H = 640, 540
 FONT = "JetBrains Mono"
 
 CSS = """
@@ -232,6 +232,7 @@ class Settings(Gtk.ApplicationWindow):
         self.set_decorated(False)          # HUD look, Esc closes
         self.cfg = eye_config.load()
         self.target = "both" if self.cfg["color"] == self.cfg["small_color"] else "color"
+        self.part = "eye"               # what the wheel paints: "eye" (veins, lids) or "iris"
         self._save_pending = False
 
         overlay = Gtk.Overlay()
@@ -310,12 +311,27 @@ class Settings(Gtk.ApplicationWindow):
             self.tbtn[key] = b
         right.append(seg)
 
+        seg = Gtk.Box(spacing=6)
+        self.pbtn = {}
+        for key, text in (("eye", "ГЛАЗ"), ("iris", "РАДУЖКА")):
+            b = Gtk.Button(label=text, hexpand=True)
+            b.add_css_class("hud-btn")
+            b.connect("clicked", lambda _b, k=key: self.set_part(k))
+            seg.append(b)
+            self.pbtn[key] = b
+        same = Gtk.Button(label="=", tooltip_text="Радужка того же цвета, что и глаз")
+        same.add_css_class("hud-btn")
+        same.connect("clicked", self.on_iris_same)
+        seg.append(same)
+        right.append(seg)
+
         self.sw = {}
         self.hexl = {}
-        for key, text in (("color", "БОЛЬШОЙ"), ("small_color", "МАЛЫЕ")):
-            row = Gtk.Box(spacing=10)
-            sw = Swatch()
-            row.append(sw)
+        for key, ikey, text in (("color", "iris", "БОЛЬШОЙ"), ("small_color", "small_iris", "МАЛЫЕ")):
+            row = Gtk.Box(spacing=8)
+            for k in (key, ikey):
+                self.sw[k] = Swatch()
+                row.append(self.sw[k])
             l = Gtk.Label(label=text, xalign=0, hexpand=True)
             l.add_css_class("hud-label")
             row.append(l)
@@ -323,7 +339,7 @@ class Settings(Gtk.ApplicationWindow):
             hx.add_css_class("hud-hex")
             row.append(hx)
             right.append(row)
-            self.sw[key], self.hexl[key] = sw, hx
+            self.hexl[key] = hx
 
         row = Gtk.Box(spacing=8, margin_top=4)
         l = Gtk.Label(label="МАЛЫХ ГЛАЗ", xalign=0)
@@ -365,14 +381,38 @@ class Settings(Gtk.ApplicationWindow):
 
     # ---------------------------------------------------------------- state
     def keys(self):
-        return ("color", "small_color") if self.target == "both" else (self.target,)
+        base = ("color", "small_color") if self.target == "both" else (self.target,)
+        if self.part == "iris":
+            return tuple({"color": "iris", "small_color": "small_iris"}[k] for k in base)
+        return base
+
+    def value(self, k):
+        """Effective colour of a key (an empty iris colour follows the eye colour)."""
+        base = {"iris": "color", "small_iris": "small_color"}.get(k)
+        return self.cfg[k] or (self.cfg[base] if base else "#000000")
+
+    def set_part(self, part):
+        self.part = part
+        for k, b in self.pbtn.items():
+            (b.add_css_class if k == part else b.remove_css_class)("on")
+        self.set_target(self.target)
+
+    def on_iris_same(self, *_):
+        base = ("color", "small_color") if self.target == "both" else (self.target,)
+        for k in base:
+            self.cfg[{"color": "iris", "small_color": "small_iris"}[k]] = ""
+        self.refresh()
+        self.set_target(self.target)
+        self.save_soon()
 
     def set_target(self, key):
         self.target = key
         for k, b in self.tbtn.items():
             (b.add_css_class if k == key else b.remove_css_class)("on")
         self.mark_style()
-        h, s, v = hex_hsv(self.cfg[self.keys()[0]])
+        for k, b in self.pbtn.items():
+            (b.add_css_class if k == self.part else b.remove_css_class)("on")
+        h, s, v = hex_hsv(self.value(self.keys()[0]))
         self.wheel.set_hsv(h, s, v)
         self.vscale.handler_block_by_func(self.on_value)
         self.vscale.set_value(max(0.15, v))
@@ -397,9 +437,10 @@ class Settings(Gtk.ApplicationWindow):
             (b.add_css_class if sid in cur else b.remove_css_class)("on")
 
     def refresh(self):
-        for k in ("color", "small_color"):
-            self.sw[k].set(self.cfg[k])
-            self.hexl[k].set_label(self.cfg[k].upper())
+        for k, ik in (("color", "iris"), ("small_color", "small_iris")):
+            self.sw[k].set(self.value(k))
+            self.sw[ik].set(self.value(ik))
+            self.hexl[k].set_label(self.value(k).upper() + (" / " + self.cfg[ik].upper() if self.cfg[ik] else ""))
 
     def on_wheel(self, h, s, v):
         self.apply_color(hsv_hex(h, s, v))
@@ -449,6 +490,7 @@ class Settings(Gtk.ApplicationWindow):
         d = eye_config.DEFAULTS
         self.cfg.update(color=d["color"], small_color=d["small_color"],
                         style=d["style"], small_style=d["small_style"],
+                        iris=d["iris"], small_iris=d["small_iris"],
                         extra=d["extra"], bar=d["bar"])
         eye_config.save(self.cfg)
         Settings(self.get_application()).present()

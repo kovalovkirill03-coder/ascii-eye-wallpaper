@@ -124,6 +124,9 @@ class EyeView(Gtk.DrawingArea):
         self.eye.set_color(eye_config.hex_rgb(cfg["color"]))
         self.small.set_color(eye_config.hex_rgb(cfg["small_color"]))
         self.eye.set_style(cfg["style"])
+        self.eye.set_iris_color(eye_config.hex_rgb(cfg["iris"]) if cfg["iris"] else None)
+        self.small.set_iris_color(
+            eye_config.hex_rgb(cfg["small_iris"]) if cfg["small_iris"] else None)
         self.small.set_style(cfg["small_style"])
         st = self.app.st
         idx, packed = self.eye.render(self.gaze.yaw, self.gaze.pitch, st.open, st.pupil,
