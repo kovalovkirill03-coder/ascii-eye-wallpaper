@@ -1,40 +1,52 @@
 #!/usr/bin/env python3
-"""Settings window for the ASCII eye wallpaper: on/off, colours, number of eyes.
-Changes are saved to the config file and the running wallpaper picks them up live."""
+"""Settings window for the ASCII eye wallpaper (HUD style): on/off, colour wheel
+for the big and the small eyes, number of eyes, bar tiles, wallpaper picker.
+Changes are saved to the config file; the running wallpaper applies them live."""
+import colorsys
+import math
 import os
+import shutil
 import subprocess
 import sys
 
+import cairo
 import gi
+import numpy as np
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
-from gi.repository import Gdk, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, DIR)
 import eye_config  # noqa: E402
 
 LAUNCHER = os.path.join(DIR, "eye-wallpaper")
+WALLPAPER_PICKER = os.environ.get(
+    "EYE_WALLPAPER_PICKER", "qs -n -p ~/.config/quickshell/hyprquickpaper")
+W, H = 620, 430
+FONT = "JetBrains Mono"
 
 CSS = """
-window { background: #0d0b0c; color: #e8e2e2; }
-.title { font-size: 20px; font-weight: 800; letter-spacing: 2px; }
-.section { font-weight: 700; color: #b8a8a8; margin-top: 8px; }
-.swatch { min-width: 30px; min-height: 30px; border-radius: 15px; padding: 0;
-          border: 2px solid transparent; }
-.swatch.active { border-color: #ffffff; }
-"""
-
-
-def rgba(hex_):
-    c = Gdk.RGBA()
-    c.parse(hex_)
-    return c
-
-
-def to_hex(c):
-    return "#%02x%02x%02x" % (round(c.red * 255), round(c.green * 255), round(c.blue * 255))
+window.hud { background: #07080b; color: #d6f7ff; font-family: "%(font)s", monospace; }
+.hud-title { font-size: 17px; font-weight: 800; letter-spacing: 4px; color: #e9fbff; }
+.hud-sub { font-size: 10px; letter-spacing: 3px; color: #5f7f8a; }
+.hud-label { font-size: 11px; letter-spacing: 2px; color: #7fa6b3; }
+.hud-hex { font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+button.hud-btn { background: rgba(0, 229, 255, 0.04); color: #bfefff; border-radius: 2px;
+    border: 1px solid rgba(0, 229, 255, 0.35); box-shadow: none; padding: 6px 10px;
+    font-size: 11px; letter-spacing: 2px; }
+button.hud-btn:hover { background: rgba(0, 229, 255, 0.14); border-color: #00e5ff; }
+button.hud-btn.on { background: rgba(0, 229, 255, 0.22); border-color: #00e5ff; color: #ffffff; }
+button.target { padding: 8px 10px; }
+switch { background: #10161b; border: 1px solid rgba(0, 229, 255, 0.35); border-radius: 2px; }
+switch:checked { background: rgba(0, 229, 255, 0.45); }
+switch slider { background: #d6f7ff; border-radius: 1px; min-width: 18px; min-height: 18px; }
+scale trough { background: #10161b; min-height: 4px; border-radius: 0; }
+scale highlight { background: #00e5ff; border-radius: 0; }
+scale slider { background: #07080b; border: 2px solid #00e5ff; border-radius: 0;
+    min-width: 14px; min-height: 14px; }
+""" % {"font": FONT}
 
 
 def running():
@@ -42,108 +54,350 @@ def running():
                           stdout=subprocess.DEVNULL).returncode == 0
 
 
+def hex_hsv(h):
+    r, g, b = (c / 255 for c in eye_config.hex_rgb(h))
+    return colorsys.rgb_to_hsv(r, g, b)
+
+
+def hsv_hex(h, s, v):
+    r, g, b = colorsys.hsv_to_rgb(h, s, v)
+    return "#%02x%02x%02x" % (round(r * 255), round(g * 255), round(b * 255))
+
+
+# ---------------------------------------------------------------- colour wheel
+class Wheel(Gtk.DrawingArea):
+    """Hue by angle, saturation by radius; brightness from a separate slider."""
+    SIZE = 236
+
+    def __init__(self, on_pick):
+        super().__init__()
+        self.set_size_request(self.SIZE, self.SIZE)
+        self.on_pick = on_pick
+        self.h, self.s, self.v = 0.0, 1.0, 1.0
+        self.disc = self._make_disc(self.SIZE - 28)
+        self.set_draw_func(self.draw)
+        drag = Gtk.GestureDrag()
+        drag.connect("drag-begin", lambda g, x, y: self.pick(x, y))
+        drag.connect("drag-update", self._drag)
+        self.add_controller(drag)
+        self.t = 0.0
+        self.add_tick_callback(self._tick)
+
+    def _tick(self, _w, clock):
+        self.t = clock.get_frame_time() / 1e6
+        self.queue_draw()
+        return True
+
+    def _drag(self, g, dx, dy):
+        ok, x, y = g.get_start_point()
+        if ok:
+            self.pick(x + dx, y + dy)
+
+    @staticmethod
+    def _make_disc(d):
+        r = d / 2
+        yy, xx = np.mgrid[0:d, 0:d].astype(np.float32) + 0.5
+        dx, dy = xx - r, yy - r
+        rad = np.hypot(dx, dy) / r
+        hue = (np.arctan2(-dy, dx) / (2 * math.pi)) % 1.0
+        sat = np.clip(rad, 0, 1)
+        i = np.floor(hue * 6).astype(int) % 6
+        f = hue * 6 - np.floor(hue * 6)
+        p, q, t = 1 - sat, 1 - sat * f, 1 - sat * (1 - f)
+        one = np.ones_like(sat)
+        rgb = np.choose(i[None], [
+            np.stack([one, t, p]), np.stack([q, one, p]), np.stack([p, one, t]),
+            np.stack([p, q, one]), np.stack([t, p, one]), np.stack([one, p, q])])
+        a = np.clip((1 - rad) * r + 0.5, 0, 1)                # anti-aliased edge
+        buf = np.zeros((d, d, 4), np.uint8)                    # premultiplied BGRA
+        buf[..., 0] = rgb[2] * a * 255
+        buf[..., 1] = rgb[1] * a * 255
+        buf[..., 2] = rgb[0] * a * 255
+        buf[..., 3] = a * 255
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, d, d)
+        np.ndarray((d, surf.get_stride() // 4, 4), np.uint8, surf.get_data())[:, :d] = buf
+        surf.mark_dirty()
+        return surf
+
+    def set_hsv(self, h, s, v):
+        self.h, self.s, self.v = h, s, v
+        self.queue_draw()
+
+    def pick(self, x, y):
+        c = self.SIZE / 2
+        r = (self.SIZE - 28) / 2
+        dx, dy = x - c, y - c
+        self.h = (math.atan2(-dy, dx) / (2 * math.pi)) % 1.0
+        self.s = min(1.0, math.hypot(dx, dy) / r)
+        self.queue_draw()
+        self.on_pick(self.h, self.s, self.v)
+
+    def draw(self, _a, cr, w, h):
+        c = self.SIZE / 2
+        r = (self.SIZE - 28) / 2
+        cr.set_line_width(1)
+        # rotating HUD ring with ticks
+        cr.set_source_rgba(0, 0.9, 1, 0.25)
+        cr.arc(c, c, r + 9, 0, 2 * math.pi)
+        cr.stroke()
+        for k in range(60):
+            a = k * math.pi / 30 + self.t * 0.15
+            l = 5 if k % 5 == 0 else 2
+            cr.set_source_rgba(0, 0.9, 1, 0.55 if k % 5 == 0 else 0.25)
+            cr.move_to(c + math.cos(a) * (r + 9), c + math.sin(a) * (r + 9))
+            cr.line_to(c + math.cos(a) * (r + 9 + l), c + math.sin(a) * (r + 9 + l))
+            cr.stroke()
+        # disc, darkened by brightness
+        cr.set_source_surface(self.disc, c - r, c - r)
+        cr.paint()
+        cr.arc(c, c, r, 0, 2 * math.pi)
+        cr.set_source_rgba(0, 0, 0, 1 - self.v)
+        cr.fill()
+        # marker
+        a = self.h * 2 * math.pi
+        mx, my = c + math.cos(a) * self.s * r, c - math.sin(a) * self.s * r
+        pr, pg, pb = colorsys.hsv_to_rgb(self.h, self.s, self.v)
+        cr.set_source_rgb(pr, pg, pb)
+        cr.arc(mx, my, 8, 0, 2 * math.pi)
+        cr.fill_preserve()
+        cr.set_line_width(2)
+        cr.set_source_rgb(1, 1, 1)
+        cr.stroke()
+        cr.set_source_rgba(1, 1, 1, 0.5)
+        cr.set_line_width(1)
+        for ang in (0, math.pi / 2, math.pi, 3 * math.pi / 2):
+            cr.move_to(mx + math.cos(ang) * 11, my + math.sin(ang) * 11)
+            cr.line_to(mx + math.cos(ang) * 16, my + math.sin(ang) * 16)
+        cr.stroke()
+
+
+# ---------------------------------------------------------------- HUD frame
+class Frame(Gtk.DrawingArea):
+    """Corner brackets, scan lines and a glow line behind the content."""
+
+    def __init__(self):
+        super().__init__()
+        self.set_draw_func(self.draw)
+        self.set_can_target(False)
+
+    def draw(self, _a, cr, w, h):
+        cr.set_source_rgba(0, 0.9, 1, 0.025)
+        for y in range(0, h, 3):
+            cr.rectangle(0, y, w, 1)
+        cr.fill()
+        cr.set_source_rgba(0, 0.9, 1, 0.8)
+        cr.set_line_width(2)
+        L, m = 22, 6
+        for x, y, sx, sy in ((m, m, 1, 1), (w - m, m, -1, 1), (m, h - m, 1, -1),
+                             (w - m, h - m, -1, -1)):
+            cr.move_to(x, y + sy * L)
+            cr.line_to(x, y)
+            cr.line_to(x + sx * L, y)
+        cr.stroke()
+        cr.set_source_rgba(0, 0.9, 1, 0.25)
+        cr.set_line_width(1)
+        cr.move_to(18, 52.5)
+        cr.line_to(w - 18, 52.5)
+        cr.stroke()
+
+
+class Swatch(Gtk.DrawingArea):
+    def __init__(self):
+        super().__init__()
+        self.set_size_request(26, 26)
+        self.color = "#000000"
+        self.set_draw_func(self.draw)
+
+    def set(self, hex_):
+        self.color = hex_
+        self.queue_draw()
+
+    def draw(self, _a, cr, w, h):
+        r, g, b = (c / 255 for c in eye_config.hex_rgb(self.color))
+        cr.set_source_rgba(r, g, b, 0.25)
+        cr.rectangle(0, 0, w, h)
+        cr.fill()
+        cr.set_source_rgb(r, g, b)
+        cr.rectangle(4, 4, w - 8, h - 8)
+        cr.fill()
+
+
+# ---------------------------------------------------------------- window
 class Settings(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Глаза — настройки")
-        self.set_default_size(460, -1)
+        self.add_css_class("hud")
+        self.set_default_size(W, H)
+        self.set_resizable(False)
+        self.set_decorated(False)          # HUD look, Esc closes
         self.cfg = eye_config.load()
-        self.swatches = {}          # key -> [(button, hex)]
-        self.pickers = {}
+        self.target = "both" if self.cfg["color"] == self.cfg["small_color"] else "color"
+        self._save_pending = False
 
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        for m in ("top", "bottom", "start", "end"):
-            getattr(box, f"set_margin_{m}")(18)
-        self.set_child(box)
+        overlay = Gtk.Overlay()
+        overlay.set_child(Frame())
+        self.set_child(overlay)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(root, f"set_margin_{side}")(20)
+        overlay.add_overlay(root)
 
-        t = Gtk.Label(label="👁  ГЛАЗА", xalign=0)
-        t.add_css_class("title")
-        box.append(t)
+        # header
+        head = Gtk.Box(spacing=12)
+        tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+        t = Gtk.Label(label="◉ EYE // CONTROL", xalign=0)
+        t.add_css_class("hud-title")
+        tbox.append(t)
+        sub = Gtk.Label(label="ASCII WALLPAPER · LIVE", xalign=0)
+        sub.add_css_class("hud-sub")
+        tbox.append(sub)
+        head.append(tbox)
+        lab = Gtk.Label(label="ON")
+        lab.add_css_class("hud-label")
+        head.append(lab)
+        self.on_sw = Gtk.Switch(active=running() and self.cfg["enabled"], valign=Gtk.Align.CENTER)
+        self.on_sw.connect("notify::active", lambda s, _p: self.on_enabled(s.get_active()))
+        head.append(self.on_sw)
+        root.append(head)
 
-        self.on_sw = self.switch_row(box, "Глаза на обоях", running() and self.cfg["enabled"],
-                                     self.on_enabled)
-        self.color_section(box, "Цвет большого глаза", "color")
-        self.color_section(box, "Цвет маленьких глаз", "small_color")
+        body = Gtk.Box(spacing=22, margin_top=6)
+        root.append(body)
 
-        same = Gtk.Button(label="Маленьким — тот же цвет, что у большого")
-        same.connect("clicked", lambda *_: self.set_color("small_color", self.cfg["color"]))
-        box.append(same)
+        # left: wheel + brightness
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.wheel = Wheel(self.on_wheel)
+        left.append(self.wheel)
+        vrow = Gtk.Box(spacing=8)
+        vl = Gtk.Label(label="ЯРК")
+        vl.add_css_class("hud-label")
+        vrow.append(vl)
+        self.vscale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.15, 1.0, 0.01)
+        self.vscale.set_draw_value(False)
+        self.vscale.set_hexpand(True)
+        self.vscale.connect("value-changed", self.on_value)
+        vrow.append(self.vscale)
+        left.append(vrow)
+        body.append(left)
 
-        row = Gtk.Box(spacing=10)
-        lab = Gtk.Label(label="Маленьких глаз", xalign=0, hexpand=True)
-        lab.add_css_class("section")
-        row.append(lab)
-        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 8, 1)
-        scale.set_value(self.cfg["extra"])
-        scale.set_digits(0)
-        scale.set_draw_value(True)
-        scale.set_size_request(220, -1)
-        scale.connect("value-changed", lambda s: self.update(extra=int(round(s.get_value()))))
-        row.append(scale)
-        box.append(row)
+        # right: targets, values, count, bar, buttons
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, hexpand=True)
+        body.append(right)
+        lab = Gtk.Label(label="ЦВЕТ ДЛЯ", xalign=0)
+        lab.add_css_class("hud-label")
+        right.append(lab)
+        seg = Gtk.Box(spacing=6, homogeneous=True)
+        self.tbtn = {}
+        for key, text in (("color", "БОЛЬШОЙ"), ("small_color", "МАЛЫЕ"), ("both", "ВСЕ")):
+            b = Gtk.Button(label=text)
+            b.add_css_class("hud-btn")
+            b.add_css_class("target")
+            b.connect("clicked", lambda _b, k=key: self.set_target(k))
+            seg.append(b)
+            self.tbtn[key] = b
+        right.append(seg)
 
-        self.switch_row(box, "Глаза в верхней панели", self.cfg["bar"],
-                        lambda v: self.update(bar=v))
+        self.sw = {}
+        self.hexl = {}
+        for key, text in (("color", "БОЛЬШОЙ"), ("small_color", "МАЛЫЕ")):
+            row = Gtk.Box(spacing=10)
+            sw = Swatch()
+            row.append(sw)
+            l = Gtk.Label(label=text, xalign=0, hexpand=True)
+            l.add_css_class("hud-label")
+            row.append(l)
+            hx = Gtk.Label(label="")
+            hx.add_css_class("hud-hex")
+            row.append(hx)
+            right.append(row)
+            self.sw[key], self.hexl[key] = sw, hx
 
-        reset = Gtk.Button(label="Сбросить")
-        reset.connect("clicked", self.on_reset)
-        box.append(reset)
+        row = Gtk.Box(spacing=8, margin_top=4)
+        l = Gtk.Label(label="МАЛЫХ ГЛАЗ", xalign=0)
+        l.add_css_class("hud-label")
+        row.append(l)
+        sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 8, 1)
+        sc.set_value(self.cfg["extra"])
+        sc.set_digits(0)
+        sc.set_draw_value(True)
+        sc.set_value_pos(Gtk.PositionType.RIGHT)
+        sc.set_hexpand(True)
+        sc.connect("value-changed", lambda s: self.update(extra=int(round(s.get_value()))))
+        row.append(sc)
+        right.append(row)
 
-    # ---------------------------------------------------------------- widgets
-    def switch_row(self, box, text, active, cb):
-        row = Gtk.Box(spacing=10)
-        lab = Gtk.Label(label=text, xalign=0, hexpand=True)
-        lab.add_css_class("section")
-        row.append(lab)
-        sw = Gtk.Switch(active=active, valign=Gtk.Align.CENTER)
-        sw.connect("notify::active", lambda s, _p: cb(s.get_active()))
-        row.append(sw)
-        box.append(row)
-        return sw
+        row = Gtk.Box(spacing=8)
+        l = Gtk.Label(label="ГЛАЗА В ПАНЕЛИ", xalign=0, hexpand=True)
+        l.add_css_class("hud-label")
+        row.append(l)
+        bar = Gtk.Switch(active=self.cfg["bar"], valign=Gtk.Align.CENTER)
+        bar.connect("notify::active", lambda s, _p: self.update(bar=s.get_active()))
+        row.append(bar)
+        right.append(row)
 
-    def color_section(self, box, text, key):
-        row = Gtk.Box(spacing=10)
-        lab = Gtk.Label(label=text, xalign=0, hexpand=True)
-        lab.add_css_class("section")
-        row.append(lab)
-        picker = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False))
-        picker.set_rgba(rgba(self.cfg[key]))
-        picker.connect("notify::rgba", lambda b, _p: self.set_color(key, to_hex(b.get_rgba())))
-        row.append(picker)
-        box.append(row)
-        self.pickers[key] = picker
+        btns = Gtk.Box(spacing=6, homogeneous=True, valign=Gtk.Align.END, vexpand=True)
+        for text, cb in (("ОБОИ…", self.on_wallpaper), ("СБРОС", self.on_reset)):
+            b = Gtk.Button(label=text)
+            b.add_css_class("hud-btn")
+            b.connect("clicked", cb)
+            btns.append(b)
+        right.append(btns)
 
-        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=10,
-                           min_children_per_line=5, column_spacing=6, row_spacing=6)
-        self.swatches[key] = []
-        for name, hex_ in eye_config.PRESETS:
-            b = Gtk.Button(tooltip_text=name)
-            b.add_css_class("swatch")
-            prov = Gtk.CssProvider()
-            prov.load_from_string(f"button {{ background: {hex_}; }}")
-            b.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
-            b.connect("clicked", lambda _b, h=hex_: self.set_color(key, h))
-            flow.append(b)
-            self.swatches[key].append((b, hex_))
-        box.append(flow)
-        self.mark(key)
+        esc = Gtk.EventControllerKey()
+        esc.connect("key-pressed", lambda _c, k, *_: k == Gdk.KEY_Escape and self.close())
+        self.add_controller(esc)
 
-    def mark(self, key):
-        for b, h in self.swatches[key]:
-            (b.add_css_class if h.lower() == self.cfg[key].lower() else b.remove_css_class)("active")
+        self.set_target(self.target)
+        self.refresh()
 
-    # ---------------------------------------------------------------- actions
+    # ---------------------------------------------------------------- state
+    def keys(self):
+        return ("color", "small_color") if self.target == "both" else (self.target,)
+
+    def set_target(self, key):
+        self.target = key
+        for k, b in self.tbtn.items():
+            (b.add_css_class if k == key else b.remove_css_class)("on")
+        h, s, v = hex_hsv(self.cfg[self.keys()[0]])
+        self.wheel.set_hsv(h, s, v)
+        self.vscale.handler_block_by_func(self.on_value)
+        self.vscale.set_value(max(0.15, v))
+        self.vscale.handler_unblock_by_func(self.on_value)
+
+    def refresh(self):
+        for k in ("color", "small_color"):
+            self.sw[k].set(self.cfg[k])
+            self.hexl[k].set_label(self.cfg[k].upper())
+
+    def on_wheel(self, h, s, v):
+        self.apply_color(hsv_hex(h, s, v))
+
+    def on_value(self, sc):
+        self.wheel.v = sc.get_value()
+        self.wheel.queue_draw()
+        self.apply_color(hsv_hex(self.wheel.h, self.wheel.s, self.wheel.v))
+
+    def apply_color(self, hex_):
+        for k in self.keys():
+            self.cfg[k] = hex_
+        self.refresh()
+        self.save_soon()
+
     def update(self, **kw):
         self.cfg.update(kw)
+        self.save_soon()
+
+    def save_soon(self):
+        """Dragging on the wheel changes colour every frame; write at most ~8×/s."""
+        if not self._save_pending:
+            self._save_pending = True
+            GLib.timeout_add(120, self._save)
+
+    def _save(self):
+        self._save_pending = False
         eye_config.save(self.cfg)
+        return False
 
-    def set_color(self, key, hex_):
-        if self.cfg[key].lower() == hex_.lower():
-            return
-        self.update(**{key: hex_})
-        self.mark(key)
-        if to_hex(self.pickers[key].get_rgba()) != hex_.lower():
-            self.pickers[key].set_rgba(rgba(hex_))
-
+    # ---------------------------------------------------------------- actions
     def on_enabled(self, on):
         self.update(enabled=on)
         if on:
@@ -151,11 +405,17 @@ class Settings(Gtk.ApplicationWindow):
         else:
             subprocess.run([LAUNCHER, "--stop"])
 
+    def on_wallpaper(self, *_):
+        cmd = os.path.expanduser(WALLPAPER_PICKER)
+        if shutil.which(cmd.split()[0]):
+            subprocess.Popen(["sh", "-c", cmd], start_new_session=True)
+            self.close()
+
     def on_reset(self, *_):
         d = eye_config.DEFAULTS
-        for k in ("color", "small_color"):
-            self.set_color(k, d[k])
-        self.update(extra=d["extra"], bar=d["bar"])
+        self.cfg.update(color=d["color"], small_color=d["small_color"],
+                        extra=d["extra"], bar=d["bar"])
+        eye_config.save(self.cfg)
         Settings(self.get_application()).present()
         self.close()
 

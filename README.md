@@ -26,7 +26,7 @@ Dependencies (Arch package names):
 sudo pacman -S python-gobject gtk4 gtk4-layer-shell python-cairo python-numpy noto-fonts
 ```
 
-Install — starts the eye now and on every login (adds an `exec-once` block to `~/.config/hypr/hyprland.conf` and links the launcher to `~/.local/bin`):
+Install — starts the eye now and on every login (adds autostart to `~/.config/hypr/hyprland.lua` if you use the Lua config, otherwise an `exec-once` block to `hyprland.conf`; links the launcher to `~/.local/bin`):
 
 ```sh
 ./install.sh              # remove: ./install.sh --uninstall
@@ -38,10 +38,10 @@ Manual control:
 eye-wallpaper             # toggle
 eye-wallpaper --start     # start if not running
 eye-wallpaper --stop
-eye-wallpaper --settings  # window: on/off, colours of the big and small eyes, how many eyes, bar tiles
+eye-wallpaper --settings  # HUD window: on/off, colour wheel for big/small eyes, how many eyes, bar tiles
 ```
 
-Settings live in `~/.config/eye-wallpaper/config.json`; the running wallpaper applies changes immediately. On JaKooLit dotfiles you can add an entry to the `Super+W` wallpaper menu that runs `eye-wallpaper --settings`.
+Settings live in `~/.config/eye-wallpaper/config.json`; the running wallpaper applies changes immediately. Bind it to a key, e.g. in `keybinds.lua`: `hl.bind(mainMod .. " + W", hl.dsp.exec_cmd("~/.local/bin/eye-wallpaper --settings"))`. The window's *ОБОИ…* button opens your wallpaper picker (`EYE_WALLPAPER_PICKER`, default hyprquickpaper).
 
 Defaults for a fresh config (environment variables):
 
