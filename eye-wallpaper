@@ -1,7 +1,13 @@
 #!/bin/sh
-# Toggle the ASCII-eye live wallpaper (Linux / Hyprland).
+# ASCII-eye live wallpaper launcher (Linux / Hyprland).
+#   eye-wallpaper           toggle (start if stopped, stop if running)
+#   eye-wallpaper --start   start only if not running (used by autostart)
+#   eye-wallpaper --stop    stop
 DIR=$(dirname "$(readlink -f "$0")")
-if pgrep -f "^python3 .*eye_linux.py" >/dev/null; then
-    pkill -f "^python3 .*eye_linux.py"; exit 0
-fi
+PAT="^python3 .*eye_linux.py"
+case "$1" in
+    --stop)  pkill -f "$PAT"; exit 0 ;;
+    --start) shift; pgrep -f "$PAT" >/dev/null && exit 0 ;;
+    *)       pgrep -f "$PAT" >/dev/null && { pkill -f "$PAT"; exit 0; } ;;
+esac
 GSK_RENDERER=cairo LD_PRELOAD=/usr/lib/libgtk4-layer-shell.so exec python3 "$DIR/eye_linux.py" "$@" >/dev/null 2>&1

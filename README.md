@@ -26,16 +26,18 @@ Dependencies (Arch package names):
 sudo pacman -S python-gobject gtk4 gtk4-layer-shell python-cairo python-numpy noto-fonts
 ```
 
-Run / stop (the launcher toggles):
+Install — starts the eye now and on every login (adds an `exec-once` block to `~/.config/hypr/hyprland.conf` and links the launcher to `~/.local/bin`):
 
 ```sh
-./eye-wallpaper
+./install.sh              # remove: ./install.sh --uninstall
 ```
 
-Autostart — add to your Hyprland config:
+Manual control:
 
-```ini
-exec-once = /path/to/ascii-eye-wallpaper/eye-wallpaper
+```sh
+eye-wallpaper             # toggle
+eye-wallpaper --start     # start if not running
+eye-wallpaper --stop
 ```
 
 Options (environment variables):
@@ -57,9 +59,9 @@ The eye window is placed into the desktop's `WorkerW` layer, behind the desktop 
    ```bat
    pip install -r requirements-windows.txt
    ```
-3. Double-click **`run_windows.bat`** to start, **`stop_windows.bat`** to stop (your normal wallpaper comes back).
+3. Double-click **`install_windows.bat`** — the eye starts now and on every login (a shortcut is put into the Startup folder). Remove: `install_windows.bat /u`.
 
-Autostart: press `Win+R`, type `shell:startup`, and put a shortcut to `run_windows.bat` there.
+Manual: **`run_windows.bat`** to start, **`stop_windows.bat`** to stop (your normal wallpaper comes back).
 
 Debug in a normal window (works on any OS):
 
