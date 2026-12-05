@@ -8,11 +8,22 @@ A live wallpaper: a huge crimson eye drawn from ASCII characters that **follows 
 
 > Живые обои: огромный красный глаз из ASCII-символов следит за курсором, моргает, расширяет зрачок, оглядывается и иногда глитчит. Отдельный глаз на каждом мониторе. Работает на Linux (Hyprland) и Windows 10/11.
 
+### Styles
+
+![styles](docs/styles.png)
+
+### Settings window
+
+![settings](docs/settings.png)
+
+`eye-wallpaper --settings` — style, colour wheel for the eye and, separately, the iris (big / small / all eyes), number of small eyes, bar tiles. Changes apply live.
+
 ## Features
 
 - 3D eyeball shaded on a grid of glyph cells (numpy): iris fibres, veins, lids, lashes, highlight
 - follows the cursor across all monitors, with eased, saccade-like motion
 - blinks (sometimes twice), pupil reacts to idle time and cursor speed
+- 7 eye styles, separate colours for the eye and the iris, 0–8 small eyes with their own blinking and glances
 - RGB-split and row-shift glitches, steady "ink" shimmer
 - rendering is aligned to the display refresh; the heavy shading is cached while the eye is still
 
@@ -77,7 +88,9 @@ python eye_windows.py --window
 
 | File | What it does |
 |---|---|
-| `eye_core.py` | platform-independent: eye shading on a glyph-cell grid, blinking / pupil / saccade behaviour, gaze easing |
+| `eye_core.py` | platform-independent: eye shading on a glyph-cell grid, styles, small eyes, blinking / pupil / saccade behaviour, gaze easing |
+| `eye_config.py` | settings file `~/.config/eye-wallpaper/config.json` (shared by the wallpaper and the window) |
+| `eye_settings.py` | GTK4 HUD settings window with a colour wheel |
 | `eye_linux.py` | GTK4 + gtk4-layer-shell front-end, cairo glyph atlas, Hyprland cursor, optional bar tiles |
 | `eye_windows.py` | pygame + Win32 (ctypes) front-end, WorkerW embedding, DPI-aware multi-monitor |
 | `tools/render_demo.py` | renders a demo clip offline with ffmpeg |
