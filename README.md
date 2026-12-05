@@ -1,6 +1,6 @@
 # ASCII Eye Wallpaper
 
-A live wallpaper: a huge crimson eye drawn from ASCII characters that **follows your cursor**. It blinks, its pupil dilates when you go idle and narrows when you move fast, it glances around on its own, and it glitches now and then. Every monitor gets its own big eye with a few smaller ones around it, each blinking and glancing around on its own. Colours are configurable.
+A live wallpaper: a huge crimson eye drawn from ASCII characters that **follows your cursor**. It blinks, its pupil dilates when you go idle and narrows when you move fast, it glances around on its own, and it glitches now and then. Every monitor gets its own big eye with a few smaller ones around it, each blinking and glancing around on its own. Colours and eye styles are configurable: human, cat, snake, demon (black sclera), machine (aperture pupil), vampire (bloodshot, glowing rings), shadow (eyes in darkness); small eyes can mix styles.
 
 ![demo](docs/demo.gif)
 

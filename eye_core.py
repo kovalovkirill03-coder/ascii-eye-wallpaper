@@ -19,6 +19,10 @@ IRIS = 0.40             # iris angular radius, rad
 PUPIL = 0.15            # pupil angular radius, rad (scaled by dilation)
 NB = 160                # iris fiber count
 DEFAULT_COLOR = (205, 22, 42)   # crimson accent
+# eye styles: iris angular radius per style (bigger = less white visible)
+STYLES = ("human", "cat", "reptile", "demon", "machine", "vampire", "shadow")
+STYLE_IRIS = {"human": 0.40, "cat": 0.60, "reptile": 0.56, "demon": 0.46,
+              "machine": 0.42, "vampire": 0.40, "shadow": 0.44}
 LIGHT = np.array([-0.35, -0.45, 0.82]) / np.linalg.norm([-0.35, -0.45, 0.82])
 
 
@@ -89,6 +93,7 @@ class Eye:
         self.fibers = ((f - f.min()) / (f.max() - f.min())) ** 1.6
         self.crypts = rng.random(NB) > 0.85
 
+        self.style = "human"
         self.set_color(DEFAULT_COLOR)
         self.glitch_until = 0.0
         self.next_glitch = time.monotonic() + rng.uniform(1, 5)
@@ -105,6 +110,12 @@ class Eye:
         self.hot = a * 0.5 + w * 0.5
         self.rimc = a * 0.75 + w * 0.25
         self._key = None                                  # re-shade
+
+    def set_style(self, style):
+        style = style if style in STYLES else "human"
+        if style != self.style:
+            self.style = style
+            self._key = None
 
     # --------------------------------------------------------------
     def render(self, yaw, pitch, open_, pupil, now, agitation, shimmer=True):
@@ -143,7 +154,9 @@ class Eye:
                       math.cos(yaw) * math.cos(pitch)], np.float32)
         c = np.tensordot(g, n, 1)
         ang = np.arccos(np.clip(c, -1, 1))
-        ir = ang / IRIS
+        sty = self.style
+        ia = STYLE_IRIS[sty]
+        ir = ang / ia
         u = np.cross(g, [0.0, 1.0, 0.0])
         u /= np.linalg.norm(u)
         v = np.cross(g, u)
@@ -165,6 +178,28 @@ class Eye:
         vein_mix = np.clip(self.veins * 1.4, 0, 1)[..., None]
         scl_c = white * (1 - vein_mix) + red * vein_mix
         scl_c = scl_c * (1 - corner[..., None] * 0.6) + pink * corner[..., None] * 0.6
+        if sty == "vampire":                                        # bloodshot
+            vm = np.clip(self.veins * 3.0 + 0.15 * corner, 0, 1)[..., None]
+            scl_c = white * (1 - vm) + red * vm
+            scl_l = 0.55 * self.scl_shade * shadow * (1 - 0.3 * corner)
+            halo = np.exp(-np.maximum(ir - 1, 0) / 0.35)[..., None]   # red glow round the iris
+            scl_c = scl_c * (1 - 0.7 * halo) + red * 0.7 * halo
+            scl_l = scl_l + 0.25 * halo[..., 0] * shadow
+        elif sty == "cat":
+            scl_l = scl_l * 0.75
+            scl_c = scl_c * 0.6 + red * 0.25 + np.array([40, 40, 10], np.float32)
+        elif sty == "reptile":
+            scl_l = scl_l * 0.5
+            scl_c = red * 0.45 + np.array([70, 70, 40], np.float32)
+        elif sty == "demon":                                        # black sclera
+            scl_l = 0.10 * self.scl_shade * shadow
+            scl_c = red * 0.45
+        elif sty == "shadow":
+            scl_l = 0.03 + 0.04 * self.veins
+            scl_c = red * 0.4
+        elif sty == "machine":
+            scl_l = scl_l * 0.8
+            scl_c = np.broadcast_to(np.array([150, 162, 178], np.float32), scl_c.shape)
         outside_ball = ~self.ball
         scl_l = np.where(outside_ball, 0.08, scl_l)
 
@@ -176,13 +211,47 @@ class Eye:
         iris_l *= np.where(self.crypts[tb] & (ir > 0.5) & (ir < 0.85), 0.35, 1.0)
         iris_l *= 1 - 0.97 * smoothstep(0.78, 0.95, ir)               # limbal ring
         iris_l *= shadow
-        hot = np.clip(fib * radial - 0.5, 0, 1)[..., None] * 1.8
+        pr = PUPIL * pupil / ia
+        px, py = ir * np.cos(theta), ir * np.sin(theta)            # iris-plane coords
+        limbal = 1 - 0.97 * smoothstep(0.78, 0.95, ir)
+        if sty == "cat":
+            iris_l = (0.45 + 0.6 * fib * radial + 0.35 * smoothstep(0.9, 0.2, ir)) * limbal * shadow
+        elif sty == "reptile":
+            iris_l = iris_l * np.where((self.speck > 0.8) & (ir > 0.3), 0.4, 1.0)
+            iris_l = iris_l + 0.3 * ((tb % 9) == 0) * limbal
+        elif sty == "machine":
+            rings = ((ir * 6) % 1.0) < 0.16
+            ticks = ((tb % 10) == 0) & (ir > 0.62)
+            iris_l = (0.28 + 0.55 * rings + 0.4 * ticks) * (1 - 0.97 * smoothstep(0.88, 0.98, ir))
+        elif sty in ("demon", "vampire", "shadow"):                 # glowing iris
+            iris_l = (0.6 + 0.45 * fib * radial
+                      + 0.5 * np.exp(-((ir - 0.3) / 0.08) ** 2)) * limbal
+            if sty == "vampire":                                    # anime rings
+                iris_l = iris_l * np.where(((ir * 4) % 1.0) < 0.14, 0.45, 1.0)
+        hot_k = {"demon": 2.6, "vampire": 2.2, "shadow": 3.0, "cat": 2.2}.get(sty, 1.8)
+        hot = np.clip(fib * radial - 0.5, 0, 1)[..., None] * hot_k
+        if sty == "cat":                                            # warm glow round the pupil
+            hot = np.maximum(hot, smoothstep(0.7, 0.1, ir)[..., None] * 0.8)
         iris_c = red * (1 - hot) + self.hot * hot
         is_iris = (ir < 1.0) & self.ball
-        pr = PUPIL * pupil / IRIS
-        is_pupil = (ir < pr) & self.ball
+        if sty in ("cat", "reptile"):                               # vertical slit
+            hw = pr * 0.45
+            is_pupil = (np.abs(px) / hw + (py / 0.92) ** 2) < 1
+        elif sty == "machine":                                      # 8-blade aperture
+            seg = 2 * math.pi / 8
+            a = (theta % seg) - seg / 2
+            is_pupil = ir < pr * 1.15 * math.cos(seg / 2) / np.cos(a)
+        elif sty in ("demon", "vampire"):                           # pinpoint
+            is_pupil = ir < pr * 0.42
+        elif sty == "shadow":
+            is_pupil = ir < pr * 0.6
+        else:
+            is_pupil = ir < pr
+        is_pupil = is_pupil & self.ball
         iris_l = np.where(is_pupil, 0.0, iris_l)
-        iris_l = np.where(is_iris & ~is_pupil & (ir < pr + 0.05), 0.95, iris_l)
+        if sty in ("human", "demon", "vampire", "shadow"):
+            ring = pr * (0.42 if sty in ("demon", "vampire") else 0.6 if sty == "shadow" else 1.0)
+            iris_l = np.where(is_iris & ~is_pupil & (ir < ring + 0.05), 0.95, iris_l)
 
         eye_l = np.where(is_iris, iris_l, scl_l)
         eye_c = np.where(is_iris[..., None], iris_c, scl_c)
@@ -218,6 +287,16 @@ class Eye:
         lowrim = (Y - yb >= 0) & (Y - yb < 0.03) & (t < 1)
         skin_l = np.where(lowrim, 0.7, skin_l)
         skin_mix = np.clip(self.skin * 1.2 - 0.2, 0, 1)[..., None]
+        if sty == "reptile":                                        # scales
+            sc = (np.sin(X * 38) + np.sin((X * 0.5 + Y * 0.866) * 38)
+                  + np.sin((X * 0.5 - Y * 0.866) * 38))
+            skin_l = np.where(~rim & ~lash, skin_l + 0.3 * (sc > 1.5), skin_l)
+        elif sty == "machine":                                      # panel seams
+            seam = ((np.abs(X * 5) % 1.0) < 0.04) | ((np.abs(Y * 5) % 1.0) < 0.04)
+            skin_l = np.where(seam & ~rim & ~lash, skin_l + 0.3, skin_l)
+            skin_mix = skin_mix * 0.2
+        elif sty == "shadow":                                       # eyes out of darkness
+            skin_l = np.where(rim | lowrim, skin_l * 0.6, skin_l * 0.25)
         skin_c = np.array([175, 160, 160], np.float32) * (1 - skin_mix) + red * skin_mix
         skin_c = np.where((rim | lowrim)[..., None], self.rimc, skin_c)
         skin_l = skin_l * self.vignette
@@ -397,6 +476,17 @@ class SmallEyes:
         self.color = tuple(rgb)
         for it in self.items:
             it["eye"].set_color(rgb)
+            it["key"] = None
+
+    def set_style(self, style):
+        """A style name, or "mix": every small eye gets a different style."""
+        if getattr(self, "style", None) == style:
+            return
+        self.style = style
+        order = list(STYLES)
+        np.random.default_rng(len(self.items)).shuffle(order)
+        for i, it in enumerate(self.items):
+            it["eye"].set_style(order[i % len(order)] if style == "mix" else style)
             it["key"] = None
 
     def step(self, now, cur, ox, oy, height, dt):

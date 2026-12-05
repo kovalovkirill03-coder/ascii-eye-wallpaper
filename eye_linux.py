@@ -123,6 +123,8 @@ class EyeView(Gtk.DrawingArea):
             self.small = SmallEyes(cols, rows, ATLAS.shape[0], self.seed, cfg["extra"])
         self.eye.set_color(eye_config.hex_rgb(cfg["color"]))
         self.small.set_color(eye_config.hex_rgb(cfg["small_color"]))
+        self.eye.set_style(cfg["style"])
+        self.small.set_style(cfg["small_style"])
         st = self.app.st
         idx, packed = self.eye.render(self.gaze.yaw, self.gaze.pitch, st.open, st.pupil,
                                       st.now, st.agitation)

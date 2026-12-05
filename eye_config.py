@@ -9,6 +9,8 @@ DEFAULTS = {
     "enabled": True,                 # start on login (launcher --start respects it)
     "color": "#cd162a",              # big eye accent
     "small_color": "#cd162a",        # small eyes accent
+    "style": "human",                # big eye style (eye_core.STYLES)
+    "small_style": "human",          # small eyes: a style or "mix"
     "extra": int(os.environ.get("EYE_EXTRA", 6)),
     "bar": os.environ.get("EYE_BAR", "1") != "0",
 }
@@ -18,6 +20,12 @@ PRESETS = [                          # name, hex
     ("Золотой", "#e0b020"), ("Ядовитый", "#39ff14"), ("Бирюзовый", "#00d4c0"),
     ("Синий", "#2a6bff"), ("Фиолетовый", "#9b30ff"), ("Розовый", "#ff2d95"),
     ("Белый", "#d8d8d8"),
+]
+
+
+STYLE_NAMES = [                      # style id, label
+    ("human", "ЧЕЛОВЕК"), ("cat", "КОШКА"), ("reptile", "ЗМЕЯ"), ("demon", "ДЕМОН"),
+    ("machine", "МЕХА"), ("vampire", "ВАМПИР"), ("shadow", "ТЕНЬ"), ("mix", "МИКС"),
 ]
 
 

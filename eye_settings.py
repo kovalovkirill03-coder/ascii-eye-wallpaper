@@ -24,7 +24,7 @@ import eye_config  # noqa: E402
 LAUNCHER = os.path.join(DIR, "eye-wallpaper")
 WALLPAPER_PICKER = os.environ.get(
     "EYE_WALLPAPER_PICKER", "qs -n -p ~/.config/quickshell/hyprquickpaper")
-W, H = 620, 430
+W, H = 640, 500
 FONT = "JetBrains Mono"
 
 CSS = """
@@ -260,6 +260,20 @@ class Settings(Gtk.ApplicationWindow):
         head.append(self.on_sw)
         root.append(head)
 
+        # eye style (applies to the target chosen on the right: big / small / all)
+        lab = Gtk.Label(label="СТИЛЬ", xalign=0, margin_top=4)
+        lab.add_css_class("hud-label")
+        root.append(lab)
+        grid = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True)
+        self.stbtn = {}
+        for i, (sid, text) in enumerate(eye_config.STYLE_NAMES):
+            b = Gtk.Button(label=text, hexpand=True)
+            b.add_css_class("hud-btn")
+            b.connect("clicked", lambda _b, s=sid: self.set_style(s))
+            grid.attach(b, i % 4, i // 4, 1, 1)
+            self.stbtn[sid] = b
+        root.append(grid)
+
         body = Gtk.Box(spacing=22, margin_top=6)
         root.append(body)
 
@@ -282,7 +296,7 @@ class Settings(Gtk.ApplicationWindow):
         # right: targets, values, count, bar, buttons
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, hexpand=True)
         body.append(right)
-        lab = Gtk.Label(label="ЦВЕТ ДЛЯ", xalign=0)
+        lab = Gtk.Label(label="ЦВЕТ И СТИЛЬ ДЛЯ", xalign=0)
         lab.add_css_class("hud-label")
         right.append(lab)
         seg = Gtk.Box(spacing=6, homogeneous=True)
@@ -357,11 +371,30 @@ class Settings(Gtk.ApplicationWindow):
         self.target = key
         for k, b in self.tbtn.items():
             (b.add_css_class if k == key else b.remove_css_class)("on")
+        self.mark_style()
         h, s, v = hex_hsv(self.cfg[self.keys()[0]])
         self.wheel.set_hsv(h, s, v)
         self.vscale.handler_block_by_func(self.on_value)
         self.vscale.set_value(max(0.15, v))
         self.vscale.handler_unblock_by_func(self.on_value)
+
+    def style_keys(self):
+        return {"color": ("style",), "small_color": ("small_style",),
+                "both": ("style", "small_style")}[self.target]
+
+    def set_style(self, sid):
+        keys = self.style_keys()
+        if sid == "mix":                        # only small eyes can mix
+            keys = ("small_style",)
+        for k in keys:
+            self.cfg[k] = sid
+        self.mark_style()
+        self.save_soon()
+
+    def mark_style(self):
+        cur = {self.cfg[k] for k in self.style_keys()}
+        for sid, b in self.stbtn.items():
+            (b.add_css_class if sid in cur else b.remove_css_class)("on")
 
     def refresh(self):
         for k in ("color", "small_color"):
@@ -415,6 +448,7 @@ class Settings(Gtk.ApplicationWindow):
     def on_reset(self, *_):
         d = eye_config.DEFAULTS
         self.cfg.update(color=d["color"], small_color=d["small_color"],
+                        style=d["style"], small_style=d["small_style"],
                         extra=d["extra"], bar=d["bar"])
         eye_config.save(self.cfg)
         Settings(self.get_application()).present()
