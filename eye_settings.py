@@ -399,7 +399,8 @@ class Settings(Gtk.ApplicationWindow):
 
     # ---------------------------------------------------------------- actions
     def on_enabled(self, on):
-        self.update(enabled=on)
+        self.cfg["enabled"] = on
+        self._save()            # now, not delayed: `--start` reads "enabled" from the file
         if on:
             subprocess.Popen([LAUNCHER, "--start"], start_new_session=True)
         else:
