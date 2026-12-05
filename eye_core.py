@@ -335,3 +335,65 @@ def eye_dirty(eye, state, gaze, last_key):
     glitching = now < eye.glitch_until or now >= eye.next_glitch
     shimmer_due = now - getattr(eye, "_noise_t", -1.0) >= 1 / SHIMMER_HZ - 0.005
     return key != last_key or glitching or shimmer_due, key
+
+
+# ---------------------------------------------------------------- extra small eyes
+# (x, y, size): centre as fractions of the screen, size as a fraction of its height.
+# Placed around the big eye's opening; the first `count` are used.
+SMALL_LAYOUT = [
+    (0.11, 0.15, 0.28), (0.89, 0.14, 0.25), (0.10, 0.85, 0.24), (0.90, 0.85, 0.29),
+    (0.31, 0.92, 0.15), (0.69, 0.08, 0.16), (0.50, 0.06, 0.12), (0.53, 0.94, 0.13),
+]
+
+
+class SmallEyes:
+    """A few smaller eyes drawn into the big eye's cell grid. Each has its own
+    blinking / pupil / idle glances and looks at the cursor from its own spot."""
+
+    def __init__(self, cols, rows, nchar, seed, count):
+        self.items = []
+        rng = np.random.default_rng(seed)
+        for i, (fx, fy, fs) in enumerate(SMALL_LAYOUT[:max(0, count)]):
+            r = max(8, int(rows * fs))
+            c = min(cols, int(r * CH * 1.9 / CW))
+            if r > rows or c < 16:
+                continue
+            r0 = min(max(int(fy * rows - r / 2), 0), rows - r)
+            c0 = min(max(int(fx * cols - c / 2), 0), cols - c)
+            eye = Eye(c, r, seed * 31 + i, nchar)
+            st = EyeState()
+            st.blink_at = st.now + rng.uniform(0.5, 9.0)     # don't blink in unison
+            yy, xx = np.mgrid[0:r, 0:c].astype(np.float32)
+            ell = np.hypot((xx + 0.5 - c / 2) / (c / 2), (yy + 0.5 - r / 2) / (r / 2))
+            fade = smoothstep(1.0, 0.7, ell)                  # soft oval edge, no box
+            self.items.append(dict(eye=eye, st=st, gaze=Gaze(), key=None,
+                                   r0=r0, c0=c0, r=r, c=c, fade=fade))
+
+    def step(self, now, cur, ox, oy, height, dt):
+        """cur: cursor px; (ox, oy): screen px of grid cell (0, 0). Returns dirty."""
+        dirty = False
+        for it in self.items:
+            it["st"].update(now, cur)
+            cx = ox + (it["c0"] + it["c"] / 2) * CW
+            cy = oy + (it["r0"] + it["r"] / 2) * CH
+            it["gaze"].update(it["st"].look, cx, cy, height * 1.2, dt)
+            d, it["key"] = eye_dirty(it["eye"], it["st"], it["gaze"], it["key"])
+            dirty |= d
+        return dirty
+
+    def composite(self, idx, packed):
+        """Draw the small eyes into the big eye's (idx, packed) in place: per cell
+        the small eye replaces the big one inside its oval; on the soft rim the
+        brighter glyph wins, so it blends into the skin around."""
+        for it in self.items:
+            st, g = it["st"], it["gaze"]
+            si, sp = it["eye"].render(g.yaw, g.pitch, st.open, st.pupil, st.now, st.agitation)
+            f = it["fade"]
+            si = (si * f).astype(np.intp)
+            rgb = np.stack([(sp >> 16) & 255, (sp >> 8) & 255, sp & 255], -1) * f[..., None]
+            rgb = rgb.astype(np.uint32)
+            sp = (rgb[..., 0] << 16) | (rgb[..., 1] << 8) | rgb[..., 2]
+            sl = (slice(it["r0"], it["r0"] + it["r"]), slice(it["c0"], it["c0"] + it["c"]))
+            win = (f > 0.6) | (si >= idx[sl])
+            idx[sl] = np.where(win, si, idx[sl])
+            packed[sl] = np.where(win, sp, packed[sl])

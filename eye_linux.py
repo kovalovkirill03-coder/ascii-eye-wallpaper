@@ -24,12 +24,13 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 from gi.repository import Gtk4LayerShell as LS  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from eye_core import CH, CHARS, CW, Eye, EyeState, Gaze, eye_dirty  # noqa: E402
+from eye_core import CH, CHARS, CW, Eye, EyeState, Gaze, SmallEyes, eye_dirty  # noqa: E402
 
 STATE_HZ = 60           # cursor / blink / pupil state updates
 TARGET_FPS = 30         # desktop eye renders aligned to vblank near this rate
 FONT = "Noto Sans Mono"
 SHOW_BAR = os.environ.get("EYE_BAR", "1") != "0"
+EXTRA = int(os.environ.get("EYE_EXTRA", 6))   # small eyes around the big one
 
 
 def build_atlas():
@@ -76,6 +77,7 @@ class EyeView(Gtk.DrawingArea):
         super().__init__()
         self.app, self.monitor, self.seed = app, monitor, seed
         self.eye = None
+        self.small = None
         self.gaze = Gaze()
         self.key = None
         self.last_ft = None
@@ -93,6 +95,11 @@ class EyeView(Gtk.DrawingArea):
         g = self.monitor.get_geometry()
         self.gaze.update(self.app.st.look, g.x + g.width / 2, g.y + g.height / 2, g.height, dt)
         dirty, self.key = eye_dirty(self.eye, self.app.st, self.gaze, self.key)
+        if self.small is not None:
+            w, h = self.get_width(), self.get_height()
+            ox = g.x + (w - self.eye.cols * CW) // 2
+            oy = g.y + (h - self.eye.rows * CH) // 2
+            dirty |= self.small.step(self.app.st.now, self.app.st.cur, ox, oy, g.height, dt)
         if dirty:
             self.queue_draw()
         return True
@@ -103,9 +110,11 @@ class EyeView(Gtk.DrawingArea):
             return
         if self.eye is None or (self.eye.cols, self.eye.rows) != (cols, rows):
             self.eye = Eye(cols, rows, self.seed, ATLAS.shape[0])
+            self.small = SmallEyes(cols, rows, ATLAS.shape[0], self.seed, EXTRA)
         st = self.app.st
         idx, packed = self.eye.render(self.gaze.yaw, self.gaze.pitch, st.open, st.pupil,
                                       st.now, st.agitation)
+        self.small.composite(idx, packed)
         # fresh buffers every frame: GTK may keep snapshots of the previous surfaces
         maskbuf = np.empty((rows * CH, cols * CW), np.uint8)
         maskbuf.reshape(rows, CH, cols, CW)[...] = ATLAS[idx].transpose(0, 2, 1, 3)

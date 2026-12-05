@@ -1,6 +1,6 @@
 # ASCII Eye Wallpaper
 
-A live wallpaper: a huge crimson eye drawn from ASCII characters that **follows your cursor**. It blinks, its pupil dilates when you go idle and narrows when you move fast, it glances around on its own, and it glitches now and then. Every monitor gets its own eye.
+A live wallpaper: a huge crimson eye drawn from ASCII characters that **follows your cursor**. It blinks, its pupil dilates when you go idle and narrows when you move fast, it glances around on its own, and it glitches now and then. Every monitor gets its own big eye with a few smaller ones around it, each blinking and glancing on its own.
 
 ![demo](docs/demo.gif)
 
@@ -44,6 +44,7 @@ Options (environment variables):
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `EYE_EXTRA` | `6` | number of smaller eyes around the big one (0–8) |
 | `EYE_BAR` | `1` | `0` hides the two small manga-eye tiles in the top bar |
 | `EYE_BAR_X` | `560` | left edge of the bar tiles, px from the monitor's left |
 | `EYE_BAR_Y` | `3` | top margin of the bar tiles |
