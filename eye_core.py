@@ -375,6 +375,7 @@ class EyeState:
         self.idle_after = 4.0               # s without cursor motion before looking around
         self.saccade = (260, 150)           # px range of idle glances around the cursor
         self.saccade_every = (1.5, 4.0)     # s between idle glances
+        self.idle = False
 
     def update(self, now, p):
         dt = max(1e-3, now - self.now)
@@ -386,6 +387,7 @@ class EyeState:
             self.speed += (d / dt - self.speed) * (1 - math.exp(-7.1 * dt))
             self.cur = p
         idle = now - self.last_move
+        self.idle = idle > self.idle_after
         rng = self.rng
 
         # blinking
@@ -425,6 +427,23 @@ class Gaze:
 
     def __init__(self):
         self.yaw = self.pitch = 0.0
+        self.rng = np.random.default_rng()
+        self.wander = None
+        self.next_wander = 0.0
+
+    def look_for(self, st, x, y, w, h):
+        """Look point for the eye of monitor (x, y, w, h). While idle, an eye whose
+        monitor does not hold the cursor glances around on its own instead of
+        staring sideways at the cursor on another screen."""
+        cx, cy = st.cur
+        if not st.idle or (x <= cx < x + w and y <= cy < y + h):
+            return st.look
+        if st.now >= self.next_wander or self.wander is None:
+            r = self.rng
+            self.wander = (x + w / 2 + r.uniform(-0.45, 0.45) * w,
+                           y + h / 2 + r.uniform(-0.4, 0.4) * h)
+            self.next_wander = st.now + r.uniform(*st.saccade_every)
+        return self.wander
 
     def update(self, look, cx, cy, height, dt):
         dist = height * 0.75

@@ -92,7 +92,7 @@ class EyeView(Gtk.DrawingArea):
         dt = 1 / TARGET_FPS if self.last_ft is None else min(0.2, ft - self.last_ft)
         self.last_ft = ft
         g = self.monitor.get_geometry()
-        self.gaze.update(self.app.st.look, g.x + g.width / 2, g.y + g.height / 2, g.height, dt)
+        self.gaze.update(self.gaze.look_for(self.app.st, g.x, g.y, g.width, g.height), g.x + g.width / 2, g.y + g.height / 2, g.height, dt)
         dirty, self.key = eye_dirty(self.eye, self.app.st, self.gaze, self.key)
         if self.small is not None:
             w, h = self.get_width(), self.get_height()

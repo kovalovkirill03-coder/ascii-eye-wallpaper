@@ -160,7 +160,7 @@ class MonitorEye:
         self.offy = self.oy + (self.h - self.mh) // 2
 
     def step(self, st, dt):
-        self.gaze.update(st.look, self.x + self.w / 2, self.y + self.h / 2, self.h, dt)
+        self.gaze.update(self.gaze.look_for(st, self.x, self.y, self.w, self.h), self.x + self.w / 2, self.y + self.h / 2, self.h, dt)
         dirty, self.key = eye_dirty(self.eye, st, self.gaze, self.key)
         return dirty
 
