@@ -25,10 +25,11 @@ from gi.repository import Gtk4LayerShell as LS  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import eye_config  # noqa: E402
-from eye_core import CH, CHARS, CW, Eye, EyeState, Gaze, SmallEyes, eye_dirty  # noqa: E402
+from eye_core import CH, CHARS, CW, Eye, EyeState, Gaze, SmallEyes, big_scale, eye_dirty  # noqa: E402
 
 STATE_HZ = 60           # cursor / blink / pupil state updates
 TARGET_FPS = 30         # desktop eye renders aligned to vblank near this rate
+SMALL_FPS = float(os.environ.get("EYE_SMALL_FPS", 15))   # redraws when only small eyes move
 FONT = "Noto Sans Mono"
 
 
@@ -98,8 +99,11 @@ class EyeView(Gtk.DrawingArea):
             w, h = self.get_width(), self.get_height()
             ox = g.x + (w - self.eye.cols * CW) // 2
             oy = g.y + (h - self.eye.rows * CH) // 2
-            dirty |= self.small.step(self.app.st.now, self.app.st.cur, ox, oy, g.height, dt)
+            if self.small.step(self.app.st.now, self.app.st.cur, ox, oy, g.height, dt):
+                # small eyes alone (idle glances never stop): a lower rate is enough
+                dirty |= ft - getattr(self, "last_draw", 0.0) >= 1 / SMALL_FPS - 0.5 / hz
         if dirty:
+            self.last_draw = ft
             self.queue_draw()
         return True
 
@@ -108,19 +112,20 @@ class EyeView(Gtk.DrawingArea):
         key = (cols, rows, self.app.cfg["extra"])
         if getattr(self, "_small_key", None) != key:
             self._small_key = key
-            self._small_n = len(SmallEyes(cols, rows, 1, 0, key[2]).items) if key[2] else 0
+            self._small_n = len(SmallEyes(cols, rows, 1, 0, key[2], big_scale(key[2])).items) if key[2] else 0
         return self._small_n
 
     def on_draw(self, _area, cr, w, h):
         cols, rows = w // CW, h // CH
         if cols < 10 or rows < 5:
             return
-        if self.eye is None or (self.eye.cols, self.eye.rows) != (cols, rows):
-            self.eye = Eye(cols, rows, self.seed, ATLAS.shape[0])
-            self.small = None
         cfg = self.app.cfg
+        scale = big_scale(cfg["extra"])
+        if self.eye is None or (self.eye.cols, self.eye.rows, self.eye.scale) != (cols, rows, scale):
+            self.eye = Eye(cols, rows, self.seed, ATLAS.shape[0], scale)
+            self.small = None
         if self.small is None or len(self.small.items) != self.small_n(cols, rows):
-            self.small = SmallEyes(cols, rows, ATLAS.shape[0], self.seed, cfg["extra"])
+            self.small = SmallEyes(cols, rows, ATLAS.shape[0], self.seed, cfg["extra"], scale)
         self.eye.set_color(eye_config.hex_rgb(cfg["color"]))
         self.small.set_color(eye_config.hex_rgb(cfg["small_color"]))
         self.eye.set_style(cfg["style"])

@@ -7,6 +7,7 @@ atlas of shape (n, CH, CW) and draw it however their platform likes.
 """
 import math
 import time
+from collections import OrderedDict
 
 import numpy as np
 
@@ -20,10 +21,17 @@ PUPIL = 0.15            # pupil angular radius, rad (scaled by dilation)
 NB = 160                # iris fiber count
 DEFAULT_COLOR = (205, 22, 42)   # crimson accent
 # eye styles: iris angular radius per style (bigger = less white visible)
-STYLES = ("human", "cat", "reptile", "demon", "machine", "vampire", "shadow")
+STYLES = ("human", "cat", "reptile", "demon", "machine", "vampire", "shadow", "alucard")
 STYLE_IRIS = {"human": 0.40, "cat": 0.60, "reptile": 0.56, "demon": 0.46,
-              "machine": 0.42, "vampire": 0.40, "shadow": 0.44}
+              "machine": 0.42, "vampire": 0.40, "shadow": 0.44,
+              "alucard": 0.46}
 LIGHT = np.array([-0.35, -0.45, 0.82]) / np.linalg.norm([-0.35, -0.45, 0.82])
+
+
+# shading cache shared by all quantised eyes (the small ones): a small eye's
+# look is a handful of poses, so after a few seconds nearly every frame is a hit
+_SHADE_CACHE = OrderedDict()
+SHADE_CACHE_MAX = 2500
 
 
 # ---------------------------------------------------------------- helpers
@@ -55,16 +63,22 @@ def fbm(h, w, rng, cells=(16, 8, 4, 2)):
 
 # ---------------------------------------------------------------- the eye
 class Eye:
-    def __init__(self, cols, rows, seed, nchar):
+    def __init__(self, cols, rows, seed, nchar, scale=1.0, quant=0.0, tex_seed=None):
         self.nchar = nchar
-        rng = np.random.default_rng(seed)
-        self.rng = rng
+        # quant > 0: snap the pose and share cached shading between eyes with the
+        # same tex_seed (same textures); seed still drives shimmer and glitches
+        self.quant = quant
+        self.seed = seed if tex_seed is None else tex_seed
+        rng = np.random.default_rng(self.seed)
+        self.rng = np.random.default_rng(seed)
         self.cols, self.rows = cols, rows
-        s = rows * CH / 2                       # px per unit
+        self.scale = scale
+        s = rows * CH / 2 * scale               # px per unit (scale < 1: smaller eye)
         xs = ((np.arange(cols) + 0.5) * CW - cols * CW / 2) / s
         ys = ((np.arange(rows) + 0.5) * CH - rows * CH / 2) / s
         X, Y = np.meshgrid(xs.astype(np.float32), ys.astype(np.float32))
         self.X, self.Y = X, Y
+        self.dy = CH / s                        # one row in Y units (coarse on small eyes)
         self.W = min(1.6, float(xs.max()) * 0.9)  # half width of the eye opening
         t = np.clip(np.abs(X) / self.W, 0, 1)
         self.t = t
@@ -97,7 +111,7 @@ class Eye:
         self.iris_rgb = None                    # None: iris follows the accent colour
         self.set_color(DEFAULT_COLOR)
         self.glitch_until = 0.0
-        self.next_glitch = time.monotonic() + rng.uniform(1, 5)
+        self.next_glitch = time.monotonic() + self.rng.uniform(1, 5)
         self.bands = []
 
     def set_color(self, rgb):
@@ -135,10 +149,26 @@ class Eye:
 
     # --------------------------------------------------------------
     def render(self, yaw, pitch, open_, pupil, now, agitation, shimmer=True):
+        q = self.quant
+        if q:
+            yaw, pitch = round(yaw / q) * q, round(pitch / q) * q
+            open_, pupil = round(open_ * 20) / 20, round(pupil * 20) / 20
         key = (round(yaw, 5), round(pitch, 5), round(open_, 4), round(pupil, 4))
         if key != getattr(self, "_key", None):         # heavy part only when the eye moves
             self._key = key
-            self._lum, self._col = self._shade(yaw, pitch, open_, pupil)
+            if q:
+                ck = (self.cols, self.rows, self.seed, self.scale, self.style,
+                      tuple(self.accent.tolist()), self.iris_rgb) + key
+                hit = _SHADE_CACHE.get(ck)
+                if hit is None:
+                    hit = _SHADE_CACHE[ck] = self._shade(yaw, pitch, open_, pupil)
+                    if len(_SHADE_CACHE) > SHADE_CACHE_MAX:
+                        _SHADE_CACHE.popitem(last=False)
+                else:
+                    _SHADE_CACHE.move_to_end(ck)
+                self._lum, self._col = hit
+            else:
+                self._lum, self._col = self._shade(yaw, pitch, open_, pupil)
         lum, col = self._lum, self._col
 
         # ink shimmer: steady SHIMMER_HZ regardless of motion
@@ -184,7 +214,7 @@ class Eye:
 
         # sclera
         d_up = Y - yt
-        shadow = 1 - 0.65 * np.exp(-np.maximum(d_up, 0) / 0.13)
+        shadow = 1 - 0.65 * min(1.0, 0.05 / self.dy) * np.exp(-np.maximum(d_up, 0) / 0.13)
         corner = smoothstep(0.72, 1.0, t)
         scl_l = 0.62 * self.scl_shade * shadow * (1 - 0.45 * corner)
         scl_l = scl_l * (1 - 0.35 * self.veins)
@@ -194,7 +224,7 @@ class Eye:
         vein_mix = np.clip(self.veins * 1.4, 0, 1)[..., None]
         scl_c = white * (1 - vein_mix) + red * vein_mix
         scl_c = scl_c * (1 - corner[..., None] * 0.6) + pink * corner[..., None] * 0.6
-        if sty == "vampire":                                        # bloodshot
+        if sty in ("vampire", "alucard"):                           # bloodshot
             vm = np.clip(self.veins * 3.0 + 0.15 * corner, 0, 1)[..., None]
             scl_c = white * (1 - vm) + red * vm
             scl_l = 0.55 * self.scl_shade * shadow * (1 - 0.3 * corner)
@@ -239,19 +269,19 @@ class Eye:
             rings = ((ir * 6) % 1.0) < 0.16
             ticks = ((tb % 10) == 0) & (ir > 0.62)
             iris_l = (0.28 + 0.55 * rings + 0.4 * ticks) * (1 - 0.97 * smoothstep(0.88, 0.98, ir))
-        elif sty in ("demon", "vampire", "shadow"):                 # glowing iris
+        elif sty in ("demon", "vampire", "shadow", "alucard"):      # glowing iris
             iris_l = (0.6 + 0.45 * fib * radial
                       + 0.5 * np.exp(-((ir - 0.3) / 0.08) ** 2)) * limbal
             if sty == "vampire":                                    # anime rings
                 iris_l = iris_l * np.where(((ir * 4) % 1.0) < 0.14, 0.45, 1.0)
-        hot_k = {"demon": 2.6, "vampire": 2.2, "shadow": 3.0, "cat": 2.2}.get(sty, 1.8)
+        hot_k = {"demon": 2.6, "vampire": 2.2, "shadow": 3.0, "cat": 2.2, "alucard": 3.0}.get(sty, 1.8)
         hot = np.clip(fib * radial - 0.5, 0, 1)[..., None] * hot_k
         if sty == "cat":                                            # warm glow round the pupil
             hot = np.maximum(hot, smoothstep(0.7, 0.1, ir)[..., None] * 0.8)
         iris_c = self.iris_a * (1 - hot) + self.iris_hot * hot
         is_iris = (ir < 1.0) & self.ball
-        if sty in ("cat", "reptile"):                               # vertical slit
-            hw = pr * 0.45
+        if sty in ("cat", "reptile", "alucard"):                    # vertical slit
+            hw = pr * (0.22 if sty == "alucard" else 0.45)
             is_pupil = (np.abs(px) / hw + (py / 0.92) ** 2) < 1
         elif sty == "machine":                                      # 8-blade aperture
             seg = 2 * math.pi / 8
@@ -294,13 +324,13 @@ class Eye:
         skin_l = np.where(under & (Y > 0), skin_l + 0.4 * base, skin_l)
         # upper-lid rim + lashes
         above = yt - Y
-        rim = (above >= 0) & (above < 0.045) & (t < 1)
+        rim = (above >= 0) & (above < max(0.045, self.dy)) & (t < 1)
         lash_zone = (above > 0) & (above < 0.10 + 0.16 * base * open_) & (t < 0.97)
         phase = X * 34 + above * 22 * np.sign(X)
         lash = lash_zone & ((phase % 1.0) < 0.22)
         skin_l = np.where(lash, 0.80, skin_l)
         skin_l = np.where(rim, 0.95, skin_l)
-        lowrim = (Y - yb >= 0) & (Y - yb < 0.03) & (t < 1)
+        lowrim = (Y - yb >= 0) & (Y - yb < max(0.03, self.dy)) & (t < 1)
         skin_l = np.where(lowrim, 0.7, skin_l)
         skin_mix = np.clip(self.skin * 1.2 - 0.2, 0, 1)[..., None]
         if sty == "reptile":                                        # scales
@@ -311,7 +341,7 @@ class Eye:
             seam = ((np.abs(X * 5) % 1.0) < 0.04) | ((np.abs(Y * 5) % 1.0) < 0.04)
             skin_l = np.where(seam & ~rim & ~lash, skin_l + 0.3, skin_l)
             skin_mix = skin_mix * 0.2
-        elif sty == "shadow":                                       # eyes out of darkness
+        elif sty in ("shadow", "alucard"):                          # eyes out of darkness
             skin_l = np.where(rim | lowrim, skin_l * 0.6, skin_l * 0.25)
         skin_c = np.array([175, 160, 160], np.float32) * (1 - skin_mix) + red * skin_mix
         skin_c = np.where((rim | lowrim)[..., None], self.rimc, skin_c)
@@ -470,29 +500,46 @@ def eye_dirty(eye, state, gaze, last_key):
 
 
 # ---------------------------------------------------------------- extra small eyes
+def big_scale(count):
+    """Size of the big eye for `count` small eyes: shrinks to make room."""
+    return (1.0 if count <= 4 else 0.75 if count <= 6 else 0.7 if count <= 8
+            else 0.62 if count <= 12 else 0.55 if count <= 21 else 0.47)
+
+
 # (x, y, size): centre as fractions of the screen, size as a fraction of its height.
 # Placed around the big eye's opening; the first `count` are used.
 SMALL_LAYOUT = [
     (0.11, 0.15, 0.28), (0.89, 0.14, 0.25), (0.10, 0.85, 0.24), (0.90, 0.85, 0.29),
     (0.31, 0.92, 0.15), (0.69, 0.08, 0.16), (0.50, 0.06, 0.12), (0.53, 0.94, 0.13),
+    # 9+: smaller ones into the gaps left over
+    (0.05, 0.50, 0.17), (0.95, 0.50, 0.17), (0.30, 0.08, 0.17), (0.72, 0.92, 0.17),
 ]
+MAX_SMALL = 24                  # past the layout: tiny ones packed into any free gap
 
 
 class SmallEyes:
     """A few smaller eyes drawn into the big eye's cell grid. Each has its own
     blinking / pupil / idle glances and looks at the cursor from its own spot."""
 
-    def __init__(self, cols, rows, nchar, seed, count):
+    def __init__(self, cols, rows, nchar, seed, count, scale=1.0):
         self.items = []
         rng = np.random.default_rng(seed)
-        for i, (fx, fy, fs) in enumerate(SMALL_LAYOUT[:max(0, count)]):
-            r = max(8, int(rows * fs))
-            c = min(cols, int(r * CH * 1.9 / CW))
-            if r > rows or c < 16:
+        free = ~self._big_eye_zone(cols, rows, scale)
+        prng = np.random.default_rng(seed + 7)
+        for i in range(max(0, min(count, MAX_SMALL))):
+            if i < len(SMALL_LAYOUT):
+                fx, fy, fs = SMALL_LAYOUT[i]
+                min_r = 16 if i < 8 else 12
+            else:                                             # swarm: anywhere, small
+                fx, fy, fs = prng.uniform(0, 1), prng.uniform(0, 1), 0.13
+                min_r = 8
+            spot = self._place(free, cols, rows, fx, fy, fs, min_r)
+            if spot is None:
                 continue
-            r0 = min(max(int(fy * rows - r / 2), 0), rows - r)
-            c0 = min(max(int(fx * cols - c / 2), 0), cols - c)
-            eye = Eye(c, r, seed * 31 + i, nchar)
+            r0, c0, r, c, oval = spot
+            free[r0:r0 + r, c0:c0 + c] &= ~oval              # no overlap between small eyes
+            eye = Eye(c, r, seed * 31 + i, nchar, quant=0.03,
+                      tex_seed=seed * 31 + r * 1000 + c)      # same size: same cache
             st = EyeState()
             st.blink_at = st.now + rng.uniform(0.5, 9.0)     # don't blink in unison
             # idle: each looks around on its own, wide and at its own pace
@@ -504,6 +551,44 @@ class SmallEyes:
             fade = smoothstep(1.0, 0.7, ell)                  # soft oval edge, no box
             self.items.append(dict(eye=eye, st=st, gaze=Gaze(), key=None,
                                    r0=r0, c0=c0, r=r, c=c, fade=fade))
+
+    @staticmethod
+    def _big_eye_zone(cols, rows, scale=1.0):
+        """Cells the big eye's lids can reach (any gaze), plus rim margins."""
+        s = rows * CH / 2 * scale
+        xs = ((np.arange(cols) + 0.5) * CW - cols * CW / 2) / s
+        ys = ((np.arange(rows) + 0.5) * CH - rows * CH / 2) / s
+        X, Y = np.meshgrid(xs, ys)
+        W = min(1.6, float(xs.max()) * 0.9)
+        t = np.abs(X) / W
+        base = np.clip(1 - t * t, 0, 1) ** 0.8
+        top = -0.68 * base - 0.05 * X / W + 0.04 - 0.22 * 0.42 * base - 0.10
+        bot = 0.50 * base - 0.03 * X / W + 0.04 + 0.08 * 0.42 * base
+        bot = bot * 1.3 + 0.13                                # under-eye line
+        return (t < 1.06) & (Y > top) & (Y < bot)
+
+    @staticmethod
+    def _place(free, cols, rows, fx, fy, fs, min_r=16):
+        """Biggest oval (down to min_r rows) that fits into free cells, as close
+        to the wanted spot as possible. -> (r0, c0, r, c, oval) or None."""
+        r = max(18 if min_r >= 16 else min_r, int(rows * fs))
+        while r >= min_r:
+            c = min(cols, int(r * CH * 1.9 / CW))
+            yy, xx = np.mgrid[0:r, 0:c]
+            oval = np.hypot((xx + 0.5 - c / 2) / (c / 2), (yy + 0.5 - r / 2) / (r / 2)) < 0.95
+            want_r, want_c = fy * rows - r / 2, fx * cols - c / 2
+            best = None
+            for r0 in range(0, rows - r + 1):
+                for c0 in range(0, cols - c + 1, 2):
+                    d = (r0 - want_r) ** 2 * (CH / CW) ** 2 + (c0 - want_c) ** 2
+                    if best is not None and d >= best[0]:
+                        continue
+                    if np.all(free[r0:r0 + r, c0:c0 + c][oval]):
+                        best = (d, r0, c0)
+            if best is not None:
+                return best[1], best[2], r, c, oval
+            r -= 2
+        return None
 
     def set_color(self, rgb):
         if getattr(self, "color", None) == tuple(rgb):

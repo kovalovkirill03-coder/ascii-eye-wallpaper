@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import cairo  # noqa: E402
-from eye_core import CH, CHARS, CW, Eye, EyeState, Gaze, SmallEyes  # noqa: E402
+from eye_core import CH, CHARS, CW, Eye, EyeState, Gaze, SmallEyes, big_scale  # noqa: E402
 
 FPS = 30
 
@@ -89,8 +89,8 @@ def main():
     h = int(sys.argv[4]) if len(sys.argv) > 4 else 1080
     atlas = build_atlas()
     cols, rows = w // CW, h // CH
-    eye, gaze, st = Eye(cols, rows, 1337, atlas.shape[0]), Gaze(), EyeState()
-    small = SmallEyes(cols, rows, atlas.shape[0], 1337, 6)
+    eye, gaze, st = Eye(cols, rows, 1337, atlas.shape[0], big_scale(6)), Gaze(), EyeState()
+    small = SmallEyes(cols, rows, atlas.shape[0], 1337, 6, big_scale(6))
     t0 = st.now = 1000.0
     st.last_move = st.blink_at = t0
     eye.next_glitch = t0 + 2.5

@@ -1,6 +1,6 @@
 # ASCII Eye Wallpaper
 
-A live wallpaper: a huge crimson eye drawn from ASCII characters that **follows your cursor**. It blinks, its pupil dilates when you go idle and narrows when you move fast, it glances around on its own, and it glitches now and then. Every monitor gets its own big eye with a few smaller ones around it, each blinking and glancing around on its own. Colours and eye styles are configurable: human, cat, snake, demon (black sclera), machine (aperture pupil), vampire (bloodshot, glowing rings), shadow (eyes in darkness); small eyes can mix styles.
+A live wallpaper: a huge crimson eye drawn from ASCII characters that **follows your cursor**. It blinks, its pupil dilates when you go idle and narrows when you move fast, it glances around on its own, and it glitches now and then. Every monitor gets its own big eye with a few smaller ones around it, each blinking and glancing around on its own. Colours and eye styles are configurable: human, cat, snake, demon (black sclera), machine (aperture pupil), vampire (bloodshot, glowing rings), shadow (eyes in darkness), alucard (glowing slit-pupil eye in darkness; its preset fills the screen with a swarm of 24 small ones); small eyes can mix styles.
 
 ![demo](docs/demo.gif)
 
@@ -23,7 +23,7 @@ A live wallpaper: a huge crimson eye drawn from ASCII characters that **follows 
 - 3D eyeball shaded on a grid of glyph cells (numpy): iris fibres, veins, lids, lashes, highlight
 - follows the cursor across all monitors, with eased, saccade-like motion
 - blinks (sometimes twice), pupil reacts to idle time and cursor speed
-- 7 eye styles, separate colours for the eye and the iris, 0–8 small eyes with their own blinking and glances
+- 8 eye styles, separate colours for the eye and the iris, 0–24 small eyes with their own blinking and glances; they never overlap the big eye, which shrinks to make room
 - RGB-split and row-shift glitches, steady "ink" shimmer
 - rendering is aligned to the display refresh; the heavy shading is cached while the eye is still
 
@@ -58,7 +58,7 @@ Defaults for a fresh config (environment variables):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `EYE_EXTRA` | `6` | number of smaller eyes around the big one (0–8) |
+| `EYE_EXTRA` | `6` | number of smaller eyes around the big one (0–24) |
 | `EYE_BAR` | `1` | `0` hides the two small manga-eye tiles in the top bar |
 | `EYE_BAR_X` | `560` | left edge of the bar tiles, px from the monitor's left |
 | `EYE_BAR_Y` | `3` | top margin of the bar tiles |

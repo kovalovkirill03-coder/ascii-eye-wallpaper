@@ -26,7 +26,11 @@ PRESETS = [                          # name, hex
 ]
 
 
-STYLE_IDS = ["human", "cat", "reptile", "demon", "machine", "vampire", "shadow", "mix"]
+STYLE_IDS = ["human", "cat", "reptile", "demon", "machine", "vampire", "shadow", "mix", "alucard"]
+
+# "alucard" is a preset: its eye on the big one, a swarm of them around, blood red
+ALUCARD = {"style": "alucard", "small_style": "alucard", "color": "#96000c",
+           "small_color": "#96000c", "iris": "#ff141e", "small_iris": "#ff141e", "extra": 24}
 
 TEXT = {                             # settings window strings
     "ru": {
@@ -34,14 +38,14 @@ TEXT = {                             # settings window strings
         "for": "ЦВЕТ И СТИЛЬ ДЛЯ", "big": "БОЛЬШОЙ", "small": "МАЛЫЕ", "all": "ВСЕ",
         "eye": "ГЛАЗ", "iris": "РАДУЖКА", "same": "Радужка того же цвета, что и глаз",
         "count": "МАЛЫХ ГЛАЗ", "bar": "ГЛАЗА В ПАНЕЛИ", "wall": "ОБОИ…", "reset": "СБРОС",
-        "styles": ["ЧЕЛОВЕК", "КОШКА", "ЗМЕЯ", "ДЕМОН", "МЕХА", "ВАМПИР", "ТЕНЬ", "МИКС"],
+        "styles": ["ЧЕЛОВЕК", "КОШКА", "ЗМЕЯ", "ДЕМОН", "МЕХА", "ВАМПИР", "ТЕНЬ", "МИКС", "АЛУКАРД"],
     },
     "en": {
         "title": "Eyes — settings", "on": "ON", "style": "STYLE", "bright": "BRT",
         "for": "COLOUR & STYLE FOR", "big": "BIG", "small": "SMALL", "all": "ALL",
         "eye": "EYE", "iris": "IRIS", "same": "Iris the same colour as the eye",
         "count": "SMALL EYES", "bar": "EYES IN THE BAR", "wall": "WALLPAPER…", "reset": "RESET",
-        "styles": ["HUMAN", "CAT", "SNAKE", "DEMON", "MACHINE", "VAMPIRE", "SHADOW", "MIX"],
+        "styles": ["HUMAN", "CAT", "SNAKE", "DEMON", "MACHINE", "VAMPIRE", "SHADOW", "MIX", "ALUCARD"],
     },
 }
 
@@ -53,7 +57,7 @@ def load():
             cfg.update({k: v for k, v in json.load(f).items() if k in DEFAULTS})
     except (OSError, ValueError):
         pass
-    cfg["extra"] = max(0, min(8, int(cfg["extra"])))
+    cfg["extra"] = max(0, min(24, int(cfg["extra"])))
     return cfg
 
 

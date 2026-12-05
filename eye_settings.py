@@ -282,7 +282,7 @@ class Settings(Gtk.ApplicationWindow):
             b = Gtk.Button(label=text, hexpand=True)
             b.add_css_class("hud-btn")
             b.connect("clicked", lambda _b, s=sid: self.set_style(s))
-            grid.attach(b, i % 4, i // 4, 1, 1)
+            grid.attach(b, i % 5, i // 5, 1, 1)
             self.stbtn[sid] = b
         root.append(grid)
 
@@ -356,8 +356,9 @@ class Settings(Gtk.ApplicationWindow):
         l = Gtk.Label(label=T["count"], xalign=0)
         l.add_css_class("hud-label")
         row.append(l)
-        sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 8, 1)
+        sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 24, 1)
         sc.set_value(self.cfg["extra"])
+        self.count_sc = sc
         sc.set_digits(0)
         sc.set_draw_value(True)
         sc.set_value_pos(Gtk.PositionType.RIGHT)
@@ -434,6 +435,13 @@ class Settings(Gtk.ApplicationWindow):
                 "both": ("style", "small_style")}[self.target]
 
     def set_style(self, sid):
+        if sid == "alucard":                    # preset: style + colours + count
+            self.cfg.update(eye_config.ALUCARD)
+            self.count_sc.set_value(self.cfg["extra"])
+            self.refresh()
+            self.set_target(self.target)
+            self.save_soon()
+            return
         keys = self.style_keys()
         if sid == "mix":                        # only small eyes can mix
             keys = ("small_style",)
