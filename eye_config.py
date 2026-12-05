@@ -11,6 +11,7 @@ DEFAULTS = {
     "small_color": "#cd162a",        # small eyes accent
     "iris": "",                      # big eye iris colour, "" = same as "color"
     "small_iris": "",                # small eyes iris colour, "" = same as "small_color"
+    "lang": "ru",                    # settings window language: "ru" or "en"
     "style": "human",                # big eye style (eye_core.STYLES)
     "small_style": "human",          # small eyes: a style or "mix"
     "extra": int(os.environ.get("EYE_EXTRA", 6)),
@@ -25,10 +26,24 @@ PRESETS = [                          # name, hex
 ]
 
 
-STYLE_NAMES = [                      # style id, label
-    ("human", "ЧЕЛОВЕК"), ("cat", "КОШКА"), ("reptile", "ЗМЕЯ"), ("demon", "ДЕМОН"),
-    ("machine", "МЕХА"), ("vampire", "ВАМПИР"), ("shadow", "ТЕНЬ"), ("mix", "МИКС"),
-]
+STYLE_IDS = ["human", "cat", "reptile", "demon", "machine", "vampire", "shadow", "mix"]
+
+TEXT = {                             # settings window strings
+    "ru": {
+        "title": "Глаза — настройки", "on": "ВКЛ", "style": "СТИЛЬ", "bright": "ЯРК",
+        "for": "ЦВЕТ И СТИЛЬ ДЛЯ", "big": "БОЛЬШОЙ", "small": "МАЛЫЕ", "all": "ВСЕ",
+        "eye": "ГЛАЗ", "iris": "РАДУЖКА", "same": "Радужка того же цвета, что и глаз",
+        "count": "МАЛЫХ ГЛАЗ", "bar": "ГЛАЗА В ПАНЕЛИ", "wall": "ОБОИ…", "reset": "СБРОС",
+        "styles": ["ЧЕЛОВЕК", "КОШКА", "ЗМЕЯ", "ДЕМОН", "МЕХА", "ВАМПИР", "ТЕНЬ", "МИКС"],
+    },
+    "en": {
+        "title": "Eyes — settings", "on": "ON", "style": "STYLE", "bright": "BRT",
+        "for": "COLOUR & STYLE FOR", "big": "BIG", "small": "SMALL", "all": "ALL",
+        "eye": "EYE", "iris": "IRIS", "same": "Iris the same colour as the eye",
+        "count": "SMALL EYES", "bar": "EYES IN THE BAR", "wall": "WALLPAPER…", "reset": "RESET",
+        "styles": ["HUMAN", "CAT", "SNAKE", "DEMON", "MACHINE", "VAMPIRE", "SHADOW", "MIX"],
+    },
+}
 
 
 def load():

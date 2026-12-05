@@ -16,7 +16,7 @@ A live wallpaper: a huge crimson eye drawn from ASCII characters that **follows 
 
 ![settings](docs/settings.png)
 
-`eye-wallpaper --settings` — style, colour wheel for the eye and, separately, the iris (big / small / all eyes), number of small eyes, bar tiles. Changes apply live.
+`eye-wallpaper --settings` — RU / EN interface, style, colour wheel for the eye and, separately, the iris (big / small / all eyes), number of small eyes, bar tiles. Changes apply live.
 
 ## Features
 

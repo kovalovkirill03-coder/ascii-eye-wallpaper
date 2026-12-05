@@ -196,8 +196,8 @@ class Frame(Gtk.DrawingArea):
         cr.stroke()
         cr.set_source_rgba(0, 0.9, 1, 0.25)
         cr.set_line_width(1)
-        cr.move_to(18, 52.5)
-        cr.line_to(w - 18, 52.5)
+        cr.move_to(18, 66.5)
+        cr.line_to(w - 18, 66.5)
         cr.stroke()
 
 
@@ -225,7 +225,9 @@ class Swatch(Gtk.DrawingArea):
 # ---------------------------------------------------------------- window
 class Settings(Gtk.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Глаза — настройки")
+        cfg = eye_config.load()
+        T = self.T = eye_config.TEXT.get(cfg["lang"], eye_config.TEXT["ru"])
+        super().__init__(application=app, title=T["title"])
         self.add_css_class("hud")
         self.set_default_size(W, H)
         self.set_resizable(False)
@@ -253,7 +255,16 @@ class Settings(Gtk.ApplicationWindow):
         sub.add_css_class("hud-sub")
         tbox.append(sub)
         head.append(tbox)
-        lab = Gtk.Label(label="ON")
+        self.lbtn = {}
+        for code in ("ru", "en"):                      # interface language
+            b = Gtk.Button(label=code.upper(), valign=Gtk.Align.CENTER)
+            b.add_css_class("hud-btn")
+            if code == self.cfg["lang"]:
+                b.add_css_class("on")
+            b.connect("clicked", lambda _b, c=code: self.set_lang(c))
+            head.append(b)
+            self.lbtn[code] = b
+        lab = Gtk.Label(label=T["on"], margin_start=8)
         lab.add_css_class("hud-label")
         head.append(lab)
         self.on_sw = Gtk.Switch(active=running() and self.cfg["enabled"], valign=Gtk.Align.CENTER)
@@ -262,12 +273,12 @@ class Settings(Gtk.ApplicationWindow):
         root.append(head)
 
         # eye style (applies to the target chosen on the right: big / small / all)
-        lab = Gtk.Label(label="СТИЛЬ", xalign=0, margin_top=4)
+        lab = Gtk.Label(label=T["style"], xalign=0, margin_top=4)
         lab.add_css_class("hud-label")
         root.append(lab)
         grid = Gtk.Grid(column_spacing=6, row_spacing=6, column_homogeneous=True)
         self.stbtn = {}
-        for i, (sid, text) in enumerate(eye_config.STYLE_NAMES):
+        for i, (sid, text) in enumerate(zip(eye_config.STYLE_IDS, T["styles"])):
             b = Gtk.Button(label=text, hexpand=True)
             b.add_css_class("hud-btn")
             b.connect("clicked", lambda _b, s=sid: self.set_style(s))
@@ -283,7 +294,7 @@ class Settings(Gtk.ApplicationWindow):
         self.wheel = Wheel(self.on_wheel)
         left.append(self.wheel)
         vrow = Gtk.Box(spacing=8)
-        vl = Gtk.Label(label="ЯРК")
+        vl = Gtk.Label(label=T["bright"])
         vl.add_css_class("hud-label")
         vrow.append(vl)
         self.vscale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.15, 1.0, 0.01)
@@ -297,12 +308,12 @@ class Settings(Gtk.ApplicationWindow):
         # right: targets, values, count, bar, buttons
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, hexpand=True)
         body.append(right)
-        lab = Gtk.Label(label="ЦВЕТ И СТИЛЬ ДЛЯ", xalign=0)
+        lab = Gtk.Label(label=T["for"], xalign=0)
         lab.add_css_class("hud-label")
         right.append(lab)
         seg = Gtk.Box(spacing=6, homogeneous=True)
         self.tbtn = {}
-        for key, text in (("color", "БОЛЬШОЙ"), ("small_color", "МАЛЫЕ"), ("both", "ВСЕ")):
+        for key, text in (("color", T["big"]), ("small_color", T["small"]), ("both", T["all"])):
             b = Gtk.Button(label=text)
             b.add_css_class("hud-btn")
             b.add_css_class("target")
@@ -313,13 +324,13 @@ class Settings(Gtk.ApplicationWindow):
 
         seg = Gtk.Box(spacing=6)
         self.pbtn = {}
-        for key, text in (("eye", "ГЛАЗ"), ("iris", "РАДУЖКА")):
+        for key, text in (("eye", T["eye"]), ("iris", T["iris"])):
             b = Gtk.Button(label=text, hexpand=True)
             b.add_css_class("hud-btn")
             b.connect("clicked", lambda _b, k=key: self.set_part(k))
             seg.append(b)
             self.pbtn[key] = b
-        same = Gtk.Button(label="=", tooltip_text="Радужка того же цвета, что и глаз")
+        same = Gtk.Button(label="=", tooltip_text=T["same"])
         same.add_css_class("hud-btn")
         same.connect("clicked", self.on_iris_same)
         seg.append(same)
@@ -327,7 +338,7 @@ class Settings(Gtk.ApplicationWindow):
 
         self.sw = {}
         self.hexl = {}
-        for key, ikey, text in (("color", "iris", "БОЛЬШОЙ"), ("small_color", "small_iris", "МАЛЫЕ")):
+        for key, ikey, text in (("color", "iris", T["big"]), ("small_color", "small_iris", T["small"])):
             row = Gtk.Box(spacing=8)
             for k in (key, ikey):
                 self.sw[k] = Swatch()
@@ -342,7 +353,7 @@ class Settings(Gtk.ApplicationWindow):
             self.hexl[key] = hx
 
         row = Gtk.Box(spacing=8, margin_top=4)
-        l = Gtk.Label(label="МАЛЫХ ГЛАЗ", xalign=0)
+        l = Gtk.Label(label=T["count"], xalign=0)
         l.add_css_class("hud-label")
         row.append(l)
         sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 8, 1)
@@ -356,7 +367,7 @@ class Settings(Gtk.ApplicationWindow):
         right.append(row)
 
         row = Gtk.Box(spacing=8)
-        l = Gtk.Label(label="ГЛАЗА В ПАНЕЛИ", xalign=0, hexpand=True)
+        l = Gtk.Label(label=T["bar"], xalign=0, hexpand=True)
         l.add_css_class("hud-label")
         row.append(l)
         bar = Gtk.Switch(active=self.cfg["bar"], valign=Gtk.Align.CENTER)
@@ -365,7 +376,7 @@ class Settings(Gtk.ApplicationWindow):
         right.append(row)
 
         btns = Gtk.Box(spacing=6, homogeneous=True, valign=Gtk.Align.END, vexpand=True)
-        for text, cb in (("ОБОИ…", self.on_wallpaper), ("СБРОС", self.on_reset)):
+        for text, cb in ((T["wall"], self.on_wallpaper), (T["reset"], self.on_reset)):
             b = Gtk.Button(label=text)
             b.add_css_class("hud-btn")
             b.connect("clicked", cb)
@@ -486,6 +497,18 @@ class Settings(Gtk.ApplicationWindow):
             subprocess.Popen(["sh", "-c", cmd], start_new_session=True)
             self.close()
 
+    def set_lang(self, code):
+        if code == self.cfg["lang"]:
+            return
+        self.cfg["lang"] = code
+        self._save()
+        self.reopen()
+
+    def reopen(self):
+        """Rebuild the window (new language / defaults) in place."""
+        Settings(self.get_application()).present()
+        self.close()
+
     def on_reset(self, *_):
         d = eye_config.DEFAULTS
         self.cfg.update(color=d["color"], small_color=d["small_color"],
@@ -493,8 +516,7 @@ class Settings(Gtk.ApplicationWindow):
                         iris=d["iris"], small_iris=d["small_iris"],
                         extra=d["extra"], bar=d["bar"])
         eye_config.save(self.cfg)
-        Settings(self.get_application()).present()
-        self.close()
+        self.reopen()
 
 
 class App(Gtk.Application):
